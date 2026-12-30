@@ -10,8 +10,8 @@
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
 | T001 ✅ | Go 工程骨架：`go.mod`、`cmd/appdock/main.go`（最小启动+优雅退出）、`internal/config/config.go`（env 加载）、`Makefile`（build/test/vet/e2e） | — | 二进制可启动读取配置并监听端口；构建/静态检查通过 | `make build && make vet` |
-| T002 [P] | 门户前端工程：`web/portal/`（Vite7+React19+TS+Tailwind4+shadcn 初始化+TanStack Query+Router+RHF/Zod，`package.json` 含 `check` 脚本）、`internal/web/embed.go`（go:embed 产物） | T001 | 前端类型检查/测试/构建通过；Go 二进制内嵌并可访问门户占位页 | `cd web/portal && npm run check`；`make build` |
-| T003 [P] | 应用模板工程：`template/app/`（同栈初始化、`vite.config.ts` base path 约定、`app.json` 样例、`src/lib/platform.ts` 骨架） | T001 | 模板独立构建通过，产物结构符合 app-manifest 契约 | `cd template/app && npm run check` |
+| T002 ✅ [P] | 门户前端工程：`web/portal/`（Vite7+React19+TS+Tailwind4+shadcn 初始化+TanStack Query+Router+RHF/Zod，`package.json` 含 `check` 脚本）、`internal/web/embed.go`（go:embed 产物） | T001 | 前端类型检查/测试/构建通过；Go 二进制内嵌并可访问门户占位页 | `cd web/portal && npm run check`；`make build` |
+| T003 ✅ [P] | 应用模板工程：`template/app/`（同栈初始化、`vite.config.ts` base path 约定、`app.json` 样例、`src/lib/platform.ts` 骨架） | T001 | 模板独立构建通过，产物结构符合 app-manifest 契约 | `cd template/app && npm run check` |
 | T004 [P] | 部署骨架：`deploy/{appdock,postgresql,postgrest}.service`、`deploy/postgrest.conf`、`deploy/install.sh`（预检段）、`deploy/offline-manifest.md`（物料清单初版） | T001 | 脚本语法通过；unit 文件通过校验；物料清单含来源/版本/校验和栏位 | `bash -n deploy/install.sh`；`systemd-analyze verify deploy/*.service`（无 systemd 则文档记录人工检查） |
 
 ## Phase 1: Foundational（阻塞所有 US）
@@ -105,7 +105,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003[P] → B3: T004+T005 → B4: T006 → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 → B4: T006 → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -115,3 +115,10 @@ B1: T001 ✅ → B2: T002+T003[P] → B3: T004+T005 → B4: T006 → B5: T007+T0
 - 环境备忘：开发机 Go 升级为 1.27.5（~/sdk/go，go-sdk 要求 ≥1.26）；Node v22.24.0；E2E 脚本自动选空闲端口（18080 被占用问题已修复）。
 - 豁免记录：T009 OpenCode 真机验证经用户指示跳过；协议层由 T008 脚本客户端覆盖，SC-001 以脚本 MCP 客户端模拟 Agent 工作流验收。
 - commit：e7467d3
+
+### B2 / T002+T003（2026-12-30）✅
+- T002 交付：web/portal 完整工程（Vite 7.3.8 + React 19 + TS + Tailwind 4 + shadcn/ui 组件 button/card/input/table + TanStack Query/Table + Router + RHF/Zod + vitest）；embed.go 位于 web/portal/（go:embed 不能跨父目录，与 plan 的 internal/web/embed.go 位置偏差，功能等价）；main.go 挂载门户；e2e.sh 增加门户内嵌与 SPA 回退断言。
+- T003 交付：template/app 同栈工程；vite base 随 app.json name（验证产物资源路径为 /apps/demo-app/assets/…）；platform.ts 骨架（postMessage 握手 + 鉴权/Profile 头请求）；app.json 样例。
+- 验证：两工程 `npm run check` 全过（tsc + vitest 2/5 用例 + vite build）；`make build/vet/test` ✅；`make e2e` ✅（health + 门户首页 + /login SPA 回退 + 优雅退出）。
+- **偏差记录（lockfile）**：package-lock.json（各约 138KB）不入库（超出连接器单文件推送合理体积）；改由离线物料携带“npm 依赖快照（lockfile + node_modules 缓存）”保证可复现构建，T029 落实；开发机本地保留 lockfile。
+- commit：dc8d5fe（T002）、52b32a1（T003）
