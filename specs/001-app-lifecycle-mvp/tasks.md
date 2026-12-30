@@ -1,14 +1,15 @@
 # Tasks: AppDock MVP（001-app-lifecycle-mvp）
 
 **Spec**: [spec.md](./spec.md)（已确认） | **Plan**: [plan.md](./plan.md)（已确认） | **Date**: 2026-12-30
-**约定**：[P]=可与同组任务并行；[USn]=溯源用户故事；每批执行 1–2 个任务，跑验证命令后汇报申请下一批。
+**约定**：[P]=可与同组任务并行；[USn]=溯源用户故事；每批执行 1–2 个任务，跑验证命令后汇报申请下一批；✅=已完成并验证；⊘=用户豁免。
 **测试环境**：集成测试需开发机 PostgreSQL（T005 前置动作：按 deploy/offline-manifest.md 同源物料在开发机安装 PG17 便携二进制，`APPDOCK_TEST_DSN` 指向它；未设置时集成用例 skip，Checkpoint 必须实跑）。
+**用户指示（2026-12-30）**：每个 task 完成后做端到端验证；OpenCode 相关验证（T009）豁免。
 
 ## Phase 0: Setup
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T001 | Go 工程骨架：`go.mod`、`cmd/appdock/main.go`（最小启动+优雅退出）、`internal/config/config.go`（env 加载）、`Makefile`（build/test/vet/e2e） | — | 二进制可启动读取配置并监听端口；构建/静态检查通过 | `make build && make vet` |
+| T001 ✅ | Go 工程骨架：`go.mod`、`cmd/appdock/main.go`（最小启动+优雅退出）、`internal/config/config.go`（env 加载）、`Makefile`（build/test/vet/e2e） | — | 二进制可启动读取配置并监听端口；构建/静态检查通过 | `make build && make vet` |
 | T002 [P] | 门户前端工程：`web/portal/`（Vite7+React19+TS+Tailwind4+shadcn 初始化+TanStack Query+Router+RHF/Zod，`package.json` 含 `check` 脚本）、`internal/web/embed.go`（go:embed 产物） | T001 | 前端类型检查/测试/构建通过；Go 二进制内嵌并可访问门户占位页 | `cd web/portal && npm run check`；`make build` |
 | T003 [P] | 应用模板工程：`template/app/`（同栈初始化、`vite.config.ts` base path 约定、`app.json` 样例、`src/lib/platform.ts` 骨架） | T001 | 模板独立构建通过，产物结构符合 app-manifest 契约 | `cd template/app && npm run check` |
 | T004 [P] | 部署骨架：`deploy/{appdock,postgresql,postgrest}.service`、`deploy/postgrest.conf`、`deploy/install.sh`（预检段）、`deploy/offline-manifest.md`（物料清单初版） | T001 | 脚本语法通过；unit 文件通过校验；物料清单含来源/版本/校验和栏位 | `bash -n deploy/install.sh`；`systemd-analyze verify deploy/*.service`（无 systemd 则文档记录人工检查） |
@@ -21,7 +22,7 @@
 | T006 | 认证核心：`internal/auth/{jwt.go,auth.go,ratelimit.go}`（bcrypt、HS256 签发/校验、claim 契约、令牌桶限速） | T005 | JWT 往返/过期/篡改拒绝/限速单测全过；claim 与 contracts/rest-api.md 一致 | `go test ./internal/auth -v` |
 | T007 | Web 路由骨架：`internal/web/router.go`（/api 健康检查、门户静态、`/rest/*` 反代 PostgREST、CORS 白名单、统一错误格式、鉴权中间件） | T002,T006 | httptest：未认证 401 统一格式；CORS 预检正确；反代透传 Profile 头 | `go test ./internal/web -v` |
 | T008 | MCP 骨架：`internal/mcpserver/server.go`（go-sdk 装配、POST /mcp、API Key 认证）、`tools_docs.go`（get_guide）、`internal/mcpserver/client_test.go`（脚本客户端握手） | T006,T007 | 脚本客户端完成握手+tools/list+get_guide 调用；错误码符合契约 | `go test ./internal/mcpserver -v` |
-| T009 | **R1 真机验证（Checkpoint，非代码）**：OpenCode 配置 mcp-config 连接平台，记录协商协议版本与工具列表 | T008 | OpenCode 成功列出工具并调用 get_guide；验证记录存 `docs/verification/opencode-handshake.md` | 手动：OpenCode 实测（优先用户本机；或 VM 安装 opencode 配置可达模型端点） |
+| T009 ⊘ | **R1 真机验证（用户豁免 2026-12-30）**：OpenCode 真机连接验证跳过 | T008 | 协议层验证由 T008 脚本客户端 + T025 E2E 覆盖；SC-001 的 Agent 工作流以脚本 MCP 客户端模拟验收，最终建议用户环境复核 | —（豁免，见执行记录） |
 
 ## Phase 2: US1 账号与登录 [US1]（FR-001/002/011）
 
@@ -44,7 +45,7 @@
 | T017 | 接入包与凭据：`internal/auth/apikey.go`、skillpack handler（zip：SKILL+conventions+模板+含 key 的 mcp-config）、`web/portal/src/pages/Keys.tsx`、`skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}` | T013 | zip 内容完整；key 吊销后 MCP 调用被拒（US2 场景 5）；一人一 key | `go test ./internal/auth -run TestSkillpack\|TestAPIKey -v` |
 | T018 | 模板 SDK：`template/app/src/lib/platform.ts`（postMessage 取 token、数据 CRUD 封装、Accept-Profile）、示例 CRUD 页、本地 dev CORS 联调 | T016,T003 | 本地 `npm run dev` 预览可对本应用数据增删改查（US2 场景 4） | `cd template/app && npm run check`；手动预览联调 |
 
-**Checkpoint US2（Independent Test）**：全新账号下载接入包 → OpenCode 连接 → Agent 建应用建表 → 基于模板生成页面 → 本地预览 CRUD。对应 US2 全场景、SC-001（前半程）。
+**Checkpoint US2（Independent Test）**：全新账号下载接入包 → Agent（脚本客户端模拟，T009 豁免）连接 → 建应用建表 → 基于模板生成页面 → 本地预览 CRUD。对应 US2 全场景、SC-001（前半程）。
 
 ## Phase 4: US3 双通道发布 [US3]（FR-008/009）
 
@@ -89,7 +90,7 @@
 |------|----------------|------|----------|----------|
 | T028 [P] | get_logs 工具与磁盘水位：`mcpserver/tools_debug.go`、`internal/publish/disk.go`（告警阈值、发布明示告警） | T021 | 本人应用发布日志可查；水位告警触发用例通过 | `go test ./internal/mcpserver ./internal/publish -run TestLogs\|TestDisk -v` |
 | T029 [P] | 离线安装定稿：`deploy/install.sh`（initdb+迁移+起服务+初始管理员）、`deploy/offline-manifest.md`、`docs/quickstart.md` | T004,T005 | 干净目录演练全流程成功（模拟断网：物料本地化） | `bash -n deploy/install.sh`；干净目录安装演练 |
-| T030 | 全量验收与回写：`docs/verification/m1-acceptance.md`（SC-001~007 逐条证据）、spec/plan 状态回写 | T009–T029 | 7 条 SC 全过或残留项明示；Converge 完成 | `make e2e` + 验收清单人工核对 |
+| T030 | 全量验收与回写：`docs/verification/m1-acceptance.md`（SC-001~007 逐条证据）、spec/plan 状态回写 | T009–T029 | 7 条 SC 全过或残留项明示（T009 豁免已记录）；Converge 完成 | `make e2e` + 验收清单人工核对 |
 
 ## FR 覆盖矩阵（门禁：无遗漏、无孤儿任务）
 
@@ -104,4 +105,13 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 → B2: T002+T003[P] → B3: T004+T005 → B4: T006 → B5: T007+T008 → B6: T009（真机门禁）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003[P] → B3: T004+T005 → B4: T006 → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+
+## 执行记录
+
+### B1 / T001（2026-12-30）✅
+- 交付：go.mod（go 1.26.0）、cmd/appdock/main.go、internal/config/{config,config_test}.go、Makefile、.gitignore、scripts/e2e.sh（初始冒烟版，T025 扩展）。
+- 验证：`make build` ✅；`make vet` ✅；`make test` ✅（config 5 用例）；`make e2e` ✅（构建→启动→/api/health 200 {"status":"ok"}→SIGTERM 优雅退出 exit 0）。
+- 环境备忘：开发机 Go 升级为 1.27.5（~/sdk/go，go-sdk 要求 ≥1.26）；Node v22.24.0；E2E 脚本自动选空闲端口（18080 被占用问题已修复）。
+- 豁免记录：T009 OpenCode 真机验证经用户指示跳过；协议层由 T008 脚本客户端覆盖，SC-001 以脚本 MCP 客户端模拟 Agent 工作流验收。
+- commit：e7467d3
