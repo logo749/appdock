@@ -2,7 +2,7 @@
 
 **Spec**: [spec.md](./spec.md)（已确认） | **Plan**: [plan.md](./plan.md)（已确认） | **Date**: 2026-12-30
 **约定**：[P]=可与同组任务并行；[USn]=溯源用户故事；每批执行 1–2 个任务，跑验证命令后汇报申请下一批；✅=已完成并验证；⊘=用户豁免。
-**测试环境**：集成测试需开发机 PostgreSQL（已就绪：zonky PG 17.12 便携实例，端口 5434，`APPDOCK_TEST_DSN=postgres://appdock_admin@127.0.0.1:5434/postgres?sslmode=disable`；未设置时集成用例 skip，Checkpoint 必须实跑）。
+**测试环境**：集成测试需开发机 PostgreSQL（zonky PG 17.12 便携实例，端口 5434，`APPDOCK_TEST_DSN=postgres://appdock_admin@127.0.0.1:5434/postgres?sslmode=disable`；未设置时集成用例 skip，Checkpoint 必须实跑）。注意：VM 会话间后台进程可能被回收，跑集成测试前先 `offline/pg17/bin/pg_ctl -D .pgtest/data -o "-p 5434 -h 127.0.0.1 -k /tmp" -l .pgtest/log start`。
 **用户指示（2026-12-30）**：每个 task 完成后做端到端验证；OpenCode 相关验证（T009）豁免。
 
 ## Phase 0: Setup
@@ -19,7 +19,7 @@
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
 | T005 ✅ | 存储层：`internal/store/store.go`（pgx 池）、`internal/store/migrations/0001_init.sql`（执行 contracts/platform-schema.sql）、迁移执行器；开发机安装测试 PG | T001 | 迁移幂等可重跑；platform 全部表/索引/函数就位 | `APPDOCK_TEST_DSN=... go test ./internal/store -v` |
-| T006 | 认证核心：`internal/auth/{jwt.go,auth.go,ratelimit.go}`（bcrypt、HS256 签发/校验、claim 契约、令牌桶限速） | T005 | JWT 往返/过期/篡改拒绝/限速单测全过；claim 与 contracts/rest-api.md 一致 | `go test ./internal/auth -v` |
+| T006 ✅ | 认证核心：`internal/auth/{jwt.go,auth.go,ratelimit.go}`（bcrypt、HS256 签发/校验、claim 契约、令牌桶限速） | T005 | JWT 往返/过期/篡改拒绝/限速单测全过；claim 与 contracts/rest-api.md 一致 | `go test ./internal/auth -v` |
 | T007 | Web 路由骨架：`internal/web/router.go`（/api 健康检查、门户静态、`/rest/*` 反代 PostgREST、CORS 白名单、统一错误格式、鉴权中间件） | T002,T006 | httptest：未认证 401 统一格式；CORS 预检正确；反代透传 Profile 头 | `go test ./internal/web -v` |
 | T008 | MCP 骨架：`internal/mcpserver/server.go`（go-sdk 装配、POST /mcp、API Key 认证）、`tools_docs.go`（get_guide）、`internal/mcpserver/client_test.go`（脚本客户端握手） | T006,T007 | 脚本客户端完成握手+tools/list+get_guide 调用；错误码符合契约 | `go test ./internal/mcpserver -v` |
 | T009 ⊘ | **R1 真机验证（用户豁免 2026-12-30）**：OpenCode 真机连接验证跳过 | T008 | 协议层验证由 T008 脚本客户端 + T025 E2E 覆盖；SC-001 的 Agent 工作流以脚本 MCP 客户端模拟验收，最终建议用户环境复核 | —（豁免，见执行记录） |
@@ -105,7 +105,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -128,6 +128,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 → B5: T0
 - T005 交付：internal/store/store.go（pgx v5.14.1 池 + 内嵌迁移 + 幂等迁移器 + authenticator 角色前置）、migrations/0001_init.sql（契约 DDL）、store_test.go（3 集成用例）。
 - **PG 选型实测**：theseus GNU 构建需 glibc≥2.36（开发机 2.35 失败）→ musl 构建需未捆绑的 /lib/ld-musl 加载器 → 改用 **zonky embedded-postgres-binaries 17.12.0**（Maven Central，glibc≥2.17，实测可用）。PostgREST 定版 **v18.0**（静态，要求 PG≥15 满足）。详见 offline-manifest.md。
 - **实现注记**：① authenticator 为 LOGIN NOINHERIT（PostgREST 需登录，SET ROLE 切换应用角色）；迁移幂等前置创建，密码由 install.sh（T029）设置。② zonky 精简包无 psql/createdb，建库改由 appdock 二进制/initdb 后 SQL 完成（T029）。③ 建模引擎需补 GRANT app_<slug> TO authenticator（契约供给模板未列，T014 落实）。
-- 验证：`APPDOCK_TEST_DSN=postgres://appdock_admin@127.0.0.1:5434/postgres?sslmode=disable go test ./internal/store -v` ✅（TestMigrateIdempotent/TestSchemaObjects/TestPreConfig 全过，真实 PG 17.12）；`bash -n install.sh` ✅；`systemd-analyze verify` 语法通过（/opt 路径不存在告警属未安装预期）；install.sh --check 负路径（8080 被占→FAIL exit 1）与正路径（空闲端口+物料齐备）均符合预期；`make build/vet/test/e2e` 回归 ✅。
+- 验证：`APPDOCK_TEST_DSN=... go test ./internal/store -v` ✅（TestMigrateIdempotent/TestSchemaObjects/TestPreConfig 全过，真实 PG 17.12）；`bash -n install.sh` ✅；`systemd-analyze verify` 语法通过（/opt 路径不存在告警属未安装预期）；install.sh --check 负路径（8080 被占→FAIL exit 1）与正路径（空闲端口+物料齐备）均符合预期；`make build/vet/test/e2e` 回归 ✅。
 - 测试环境备忘：PG 实例 .pgtest/data（gitignore），启动命令 `offline/pg17/bin/pg_ctl -D .pgtest/data -o "-p 5434 -h 127.0.0.1 -k /tmp" -l .pgtest/log start`。
 - commit：710870a
+
+### B4 / T006（2026-12-30）✅
+- 交付：internal/auth/jwt.go（TokenIssuer：HS256、仅允许 HS256 防算法混淆、exp 必需；Claims{sub=user_id 字符串, role, app_id=slug}；门户 12h / 数据 token 1h）、auth.go（bcrypt + MinPasswordLen=10）、ratelimit.go（令牌桶，NewLoginLimiter=5次/分钟，可注入时钟，闲置桶清理）。
+- 依赖：golang-jwt/jwt/v5 v5.4.0、golang.org/x/crypto v0.62.0。
+- 验证：`go test ./internal/auth -v` ✅ 11/11（往返×2、过期、篡改、异密钥、alg=none 伪造、短密钥、bcrypt×2、限速爆发/补充/隔离×3）；`make build/vet` ✅；存储层集成回归 ✅（期间发现测试 PG 进程被 VM 回收，重启后全绿——非代码回归，已记录重启命令）；`make e2e` ✅。
+- commit：e389b5e
