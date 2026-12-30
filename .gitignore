@@ -1,8 +1,8 @@
 bin/
 data/
 node_modules/
-dist/
-web/portal/dist/
+web/portal/dist/*
+!web/portal/dist/index.html
 template/app/dist/
 *.log
 .env

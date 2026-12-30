@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/logo749/appdock/internal/config"
+	"github.com/logo749/appdock/web/portal"
 )
 
 // version 由构建注入（-ldflags "-X main.version=..."），默认 dev。
@@ -30,6 +31,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", handleHealth)
+	mux.Handle("/", portal.Handler()) // 门户静态（go:embed）；T007 重构为完整路由
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
