@@ -1,0 +1,8 @@
+{
+  "name": "demo-app",
+  "displayName": "示例应用",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "description": "AppDock 应用模板示例，Agent 在此基础上开发业务页面",
+  "tables": []
+}
