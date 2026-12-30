@@ -20,8 +20,8 @@
 |------|----------------|------|----------|----------|
 | T005 ✅ | 存储层：`internal/store/store.go`（pgx 池）、`internal/store/migrations/0001_init.sql`（执行 contracts/platform-schema.sql）、迁移执行器；开发机安装测试 PG | T001 | 迁移幂等可重跑；platform 全部表/索引/函数就位 | `APPDOCK_TEST_DSN=... go test ./internal/store -v` |
 | T006 ✅ | 认证核心：`internal/auth/{jwt.go,auth.go,ratelimit.go}`（bcrypt、HS256 签发/校验、claim 契约、令牌桶限速） | T005 | JWT 往返/过期/篡改拒绝/限速单测全过；claim 与 contracts/rest-api.md 一致 | `go test ./internal/auth -v` |
-| T007 | Web 路由骨架：`internal/web/router.go`（/api 健康检查、门户静态、`/rest/*` 反代 PostgREST、CORS 白名单、统一错误格式、鉴权中间件） | T002,T006 | httptest：未认证 401 统一格式；CORS 预检正确；反代透传 Profile 头 | `go test ./internal/web -v` |
-| T008 | MCP 骨架：`internal/mcpserver/server.go`（go-sdk 装配、POST /mcp、API Key 认证）、`tools_docs.go`（get_guide）、`internal/mcpserver/client_test.go`（脚本客户端握手） | T006,T007 | 脚本客户端完成握手+tools/list+get_guide 调用；错误码符合契约 | `go test ./internal/mcpserver -v` |
+| T007 ✅ | Web 路由骨架：`internal/web/router.go`（/api 健康检查、门户静态、`/rest/*` 反代 PostgREST、CORS 白名单、统一错误格式、鉴权中间件） | T002,T006 | httptest：未认证 401 统一格式；CORS 预检正确；反代透传 Profile 头 | `go test ./internal/web -v` |
+| T008 ✅ | MCP 骨架：`internal/mcpserver/server.go`（go-sdk 装配、POST /mcp、API Key 认证）、`tools_docs.go`（get_guide）、`internal/mcpserver/client_test.go`（脚本客户端握手） | T006,T007 | 脚本客户端完成握手+tools/list+get_guide 调用；错误码符合契约 | `go test ./internal/mcpserver -v` |
 | T009 ⊘ | **R1 真机验证（用户豁免 2026-12-30）**：OpenCode 真机连接验证跳过 | T008 | 协议层验证由 T008 脚本客户端 + T025 E2E 覆盖；SC-001 的 Agent 工作流以脚本 MCP 客户端模拟验收，最终建议用户环境复核 | —（豁免，见执行记录） |
 
 ## Phase 2: US1 账号与登录 [US1]（FR-001/002/011）
@@ -105,7 +105,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -137,3 +137,10 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - 依赖：golang-jwt/jwt/v5 v5.4.0、golang.org/x/crypto v0.62.0。
 - 验证：`go test ./internal/auth -v` ✅ 11/11（往返×2、过期、篡改、异密钥、alg=none 伪造、短密钥、bcrypt×2、限速爆发/补充/隔离×3）；`make build/vet` ✅；存储层集成回归 ✅（期间发现测试 PG 进程被 VM 回收，重启后全绿——非代码回归，已记录重启命令）；`make e2e` ✅。
 - commit：e389b5e
+
+### B5 / T007+T008（2026-12-30）✅
+- T007 交付：internal/web/router.go（Router：API/PublicAPI 注册器、RequireAuth 中间件含禁用/强制改密即时检查与豁免路径、CORS 白名单+预检、/rest 反代剥前缀透传 Authorization/Profile/Prefer/查询串、统一 WriteError）；main.go 重构接入 Router；Deps.MCP 挂载 /mcp。
+- T008 交付：internal/mcpserver/{server.go,tools_docs.go,client_test.go}（官方 go-sdk **v1.9.1**，Stateless streamable HTTP；Bearer adk_<key> → SHA-256 → KeyAuthenticator 接口（T017 接存储）；get_guide 工具返回开发指南摘要；请求上下文注入 userID 供后续工具使用）。
+- 验证：`go test ./internal/web -v` ✅ 8/8（401 统一格式/合法会话/数据 token 拒管管接口/禁用即时/改密门禁+豁免/CORS 正反/反代透传/health+门户）；`go test ./internal/mcpserver -v` ✅ 3/3（进程内握手+tools/list+get_guide、真实 HTTP 无状态会话、无/错 key 401）；全量 `make build/vet/test`（5 包 30 用例）✅；`make e2e` ✅（新增 /mcp 未认证 401 断言）。
+- 实现注记：main.go 在 T017 前以 nil KeyAuthenticator 装配 MCP（无 key 请求 401，持 key 请求 503 “认证未就绪”）；T017 接入存储后生效。
+- commit：541aab9
