@@ -2,7 +2,7 @@
 
 **Spec**: [spec.md](./spec.md)（已确认） | **Plan**: [plan.md](./plan.md)（已确认） | **Date**: 2026-12-30
 **约定**：[P]=可与同组任务并行；[USn]=溯源用户故事；每批执行 1–2 个任务，跑验证命令后汇报申请下一批；✅=已完成并验证；⊘=用户豁免。
-**测试环境**：集成测试需开发机 PostgreSQL（T005 前置动作：按 deploy/offline-manifest.md 同源物料在开发机安装 PG17 便携二进制，`APPDOCK_TEST_DSN` 指向它；未设置时集成用例 skip，Checkpoint 必须实跑）。
+**测试环境**：集成测试需开发机 PostgreSQL（已就绪：zonky PG 17.12 便携实例，端口 5434，`APPDOCK_TEST_DSN=postgres://appdock_admin@127.0.0.1:5434/postgres?sslmode=disable`；未设置时集成用例 skip，Checkpoint 必须实跑）。
 **用户指示（2026-12-30）**：每个 task 完成后做端到端验证；OpenCode 相关验证（T009）豁免。
 
 ## Phase 0: Setup
@@ -12,13 +12,13 @@
 | T001 ✅ | Go 工程骨架：`go.mod`、`cmd/appdock/main.go`（最小启动+优雅退出）、`internal/config/config.go`（env 加载）、`Makefile`（build/test/vet/e2e） | — | 二进制可启动读取配置并监听端口；构建/静态检查通过 | `make build && make vet` |
 | T002 ✅ [P] | 门户前端工程：`web/portal/`（Vite7+React19+TS+Tailwind4+shadcn 初始化+TanStack Query+Router+RHF/Zod，`package.json` 含 `check` 脚本）、`internal/web/embed.go`（go:embed 产物） | T001 | 前端类型检查/测试/构建通过；Go 二进制内嵌并可访问门户占位页 | `cd web/portal && npm run check`；`make build` |
 | T003 ✅ [P] | 应用模板工程：`template/app/`（同栈初始化、`vite.config.ts` base path 约定、`app.json` 样例、`src/lib/platform.ts` 骨架） | T001 | 模板独立构建通过，产物结构符合 app-manifest 契约 | `cd template/app && npm run check` |
-| T004 [P] | 部署骨架：`deploy/{appdock,postgresql,postgrest}.service`、`deploy/postgrest.conf`、`deploy/install.sh`（预检段）、`deploy/offline-manifest.md`（物料清单初版） | T001 | 脚本语法通过；unit 文件通过校验；物料清单含来源/版本/校验和栏位 | `bash -n deploy/install.sh`；`systemd-analyze verify deploy/*.service`（无 systemd 则文档记录人工检查） |
+| T004 ✅ [P] | 部署骨架：`deploy/{appdock,postgresql,postgrest}.service`、`deploy/postgrest.conf`、`deploy/install.sh`（预检段）、`deploy/offline-manifest.md`（物料清单初版） | T001 | 脚本语法通过；unit 文件通过校验；物料清单含来源/版本/校验和栏位 | `bash -n deploy/install.sh`；`systemd-analyze verify deploy/*.service`（无 systemd 则文档记录人工检查） |
 
 ## Phase 1: Foundational（阻塞所有 US）
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T005 | 存储层：`internal/store/store.go`（pgx 池）、`internal/store/migrations/0001_init.sql`（执行 contracts/platform-schema.sql）、迁移执行器；开发机安装测试 PG | T001 | 迁移幂等可重跑；platform 全部表/索引/函数就位 | `APPDOCK_TEST_DSN=... go test ./internal/store -v` |
+| T005 ✅ | 存储层：`internal/store/store.go`（pgx 池）、`internal/store/migrations/0001_init.sql`（执行 contracts/platform-schema.sql）、迁移执行器；开发机安装测试 PG | T001 | 迁移幂等可重跑；platform 全部表/索引/函数就位 | `APPDOCK_TEST_DSN=... go test ./internal/store -v` |
 | T006 | 认证核心：`internal/auth/{jwt.go,auth.go,ratelimit.go}`（bcrypt、HS256 签发/校验、claim 契约、令牌桶限速） | T005 | JWT 往返/过期/篡改拒绝/限速单测全过；claim 与 contracts/rest-api.md 一致 | `go test ./internal/auth -v` |
 | T007 | Web 路由骨架：`internal/web/router.go`（/api 健康检查、门户静态、`/rest/*` 反代 PostgREST、CORS 白名单、统一错误格式、鉴权中间件） | T002,T006 | httptest：未认证 401 统一格式；CORS 预检正确；反代透传 Profile 头 | `go test ./internal/web -v` |
 | T008 | MCP 骨架：`internal/mcpserver/server.go`（go-sdk 装配、POST /mcp、API Key 认证）、`tools_docs.go`（get_guide）、`internal/mcpserver/client_test.go`（脚本客户端握手） | T006,T007 | 脚本客户端完成握手+tools/list+get_guide 调用；错误码符合契约 | `go test ./internal/mcpserver -v` |
@@ -105,7 +105,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 → B4: T006 → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 → B5: T007+T008 → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -122,3 +122,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 → B4: T006 → B5: T007+T
 - 验证：两工程 `npm run check` 全过（tsc + vitest 2/5 用例 + vite build）；`make build/vet/test` ✅；`make e2e` ✅（health + 门户首页 + /login SPA 回退 + 优雅退出）。
 - **偏差记录（lockfile）**：package-lock.json（各约 138KB）不入库（超出连接器单文件推送合理体积）；改由离线物料携带“npm 依赖快照（lockfile + node_modules 缓存）”保证可复现构建，T029 落实；开发机本地保留 lockfile。
 - commit：dc8d5fe（T002）、52b32a1（T003）
+
+### B3 / T004+T005（2026-12-30）✅
+- T004 交付：deploy/{appdock,postgresql,postgrest}.service、postgrest.conf（db-pre-config 指向 platform.postgrest_pre_config，匿名拒绝）、install.sh（--check 预检：OS/arch/systemd/端口/物料，APPDOCK_PORTS 可覆盖供测试）、offline-manifest.md（含 sha256）。
+- T005 交付：internal/store/store.go（pgx v5.14.1 池 + 内嵌迁移 + 幂等迁移器 + authenticator 角色前置）、migrations/0001_init.sql（契约 DDL）、store_test.go（3 集成用例）。
+- **PG 选型实测**：theseus GNU 构建需 glibc≥2.36（开发机 2.35 失败）→ musl 构建需未捆绑的 /lib/ld-musl 加载器 → 改用 **zonky embedded-postgres-binaries 17.12.0**（Maven Central，glibc≥2.17，实测可用）。PostgREST 定版 **v18.0**（静态，要求 PG≥15 满足）。详见 offline-manifest.md。
+- **实现注记**：① authenticator 为 LOGIN NOINHERIT（PostgREST 需登录，SET ROLE 切换应用角色）；迁移幂等前置创建，密码由 install.sh（T029）设置。② zonky 精简包无 psql/createdb，建库改由 appdock 二进制/initdb 后 SQL 完成（T029）。③ 建模引擎需补 GRANT app_<slug> TO authenticator（契约供给模板未列，T014 落实）。
+- 验证：`APPDOCK_TEST_DSN=postgres://appdock_admin@127.0.0.1:5434/postgres?sslmode=disable go test ./internal/store -v` ✅（TestMigrateIdempotent/TestSchemaObjects/TestPreConfig 全过，真实 PG 17.12）；`bash -n install.sh` ✅；`systemd-analyze verify` 语法通过（/opt 路径不存在告警属未安装预期）；install.sh --check 负路径（8080 被占→FAIL exit 1）与正路径（空闲端口+物料齐备）均符合预期；`make build/vet/test/e2e` 回归 ✅。
+- 测试环境备忘：PG 实例 .pgtest/data（gitignore），启动命令 `offline/pg17/bin/pg_ctl -D .pgtest/data -o "-p 5434 -h 127.0.0.1 -k /tmp" -l .pgtest/log start`。
+- commit：710870a
