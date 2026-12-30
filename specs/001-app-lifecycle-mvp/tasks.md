@@ -1,0 +1,107 @@
+# Tasks: AppDock MVP（001-app-lifecycle-mvp）
+
+**Spec**: [spec.md](./spec.md)（已确认） | **Plan**: [plan.md](./plan.md)（已确认） | **Date**: 2026-12-30
+**约定**：[P]=可与同组任务并行；[USn]=溯源用户故事；每批执行 1–2 个任务，跑验证命令后汇报申请下一批。
+**测试环境**：集成测试需开发机 PostgreSQL（T005 前置动作：按 deploy/offline-manifest.md 同源物料在开发机安装 PG17 便携二进制，`APPDOCK_TEST_DSN` 指向它；未设置时集成用例 skip，Checkpoint 必须实跑）。
+
+## Phase 0: Setup
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T001 | Go 工程骨架：`go.mod`、`cmd/appdock/main.go`（最小启动+优雅退出）、`internal/config/config.go`（env 加载）、`Makefile`（build/test/vet/e2e） | — | 二进制可启动读取配置并监听端口；构建/静态检查通过 | `make build && make vet` |
+| T002 [P] | 门户前端工程：`web/portal/`（Vite7+React19+TS+Tailwind4+shadcn 初始化+TanStack Query+Router+RHF/Zod，`package.json` 含 `check` 脚本）、`internal/web/embed.go`（go:embed 产物） | T001 | 前端类型检查/测试/构建通过；Go 二进制内嵌并可访问门户占位页 | `cd web/portal && npm run check`；`make build` |
+| T003 [P] | 应用模板工程：`template/app/`（同栈初始化、`vite.config.ts` base path 约定、`app.json` 样例、`src/lib/platform.ts` 骨架） | T001 | 模板独立构建通过，产物结构符合 app-manifest 契约 | `cd template/app && npm run check` |
+| T004 [P] | 部署骨架：`deploy/{appdock,postgresql,postgrest}.service`、`deploy/postgrest.conf`、`deploy/install.sh`（预检段）、`deploy/offline-manifest.md`（物料清单初版） | T001 | 脚本语法通过；unit 文件通过校验；物料清单含来源/版本/校验和栏位 | `bash -n deploy/install.sh`；`systemd-analyze verify deploy/*.service`（无 systemd 则文档记录人工检查） |
+
+## Phase 1: Foundational（阻塞所有 US）
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T005 | 存储层：`internal/store/store.go`（pgx 池）、`internal/store/migrations/0001_init.sql`（执行 contracts/platform-schema.sql）、迁移执行器；开发机安装测试 PG | T001 | 迁移幂等可重跑；platform 全部表/索引/函数就位 | `APPDOCK_TEST_DSN=... go test ./internal/store -v` |
+| T006 | 认证核心：`internal/auth/{jwt.go,auth.go,ratelimit.go}`（bcrypt、HS256 签发/校验、claim 契约、令牌桶限速） | T005 | JWT 往返/过期/篡改拒绝/限速单测全过；claim 与 contracts/rest-api.md 一致 | `go test ./internal/auth -v` |
+| T007 | Web 路由骨架：`internal/web/router.go`（/api 健康检查、门户静态、`/rest/*` 反代 PostgREST、CORS 白名单、统一错误格式、鉴权中间件） | T002,T006 | httptest：未认证 401 统一格式；CORS 预检正确；反代透传 Profile 头 | `go test ./internal/web -v` |
+| T008 | MCP 骨架：`internal/mcpserver/server.go`（go-sdk 装配、POST /mcp、API Key 认证）、`tools_docs.go`（get_guide）、`internal/mcpserver/client_test.go`（脚本客户端握手） | T006,T007 | 脚本客户端完成握手+tools/list+get_guide 调用；错误码符合契约 | `go test ./internal/mcpserver -v` |
+| T009 | **R1 真机验证（Checkpoint，非代码）**：OpenCode 配置 mcp-config 连接平台，记录协商协议版本与工具列表 | T008 | OpenCode 成功列出工具并调用 get_guide；验证记录存 `docs/verification/opencode-handshake.md` | 手动：OpenCode 实测（优先用户本机；或 VM 安装 opencode 配置可达模型端点） |
+
+## Phase 2: US1 账号与登录 [US1]（FR-001/002/011）
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T010 | 账号 REST：`internal/auth/handlers.go`、`internal/store/users.go`（login/me/change-password、admin 建号/重置/禁用、初始管理员+首登强制改密） | T005–T007 | US1 场景 1/3/4 集成测试通过；禁用即时生效 | `APPDOCK_TEST_DSN=... go test ./internal/auth -run TestUS1 -v` |
+| T011 [P] | 审计：`internal/audit/audit.go`、`internal/store/audit.go`（登录/账号管理动作落 audit_logs） | T005 | 审计写入断言通过；含操作人/时间/对象/结果 | `go test ./internal/audit -v` |
+| T012 | 门户登录与用户管理页：`web/portal/src/pages/{Login,Users}.tsx`、`src/lib/api.ts`（会话存储、401 统一跳登录） | T010 | 页面构建通过；手动走通建号→登录→改密 | `cd web/portal && npm run check` |
+
+**Checkpoint US1（Independent Test）**：管理员建号 → 新用户登录成功 → 未登录访问门户/API/数据接口被拒 → 连续错密被限速。对应 US1 全场景、SC-003（未认证部分）。
+
+## Phase 3: US2 Agent 接入与开发 [US2]（FR-003/004/005/006/007）
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T013 | 应用注册：`internal/apps/service.go`（slug 校验/唯一/归属）、REST handlers、`mcpserver/tools_app.go`（create_app/list_my_apps） | T008,T010 | 重名 409；非本人应用操作 403；REST 与 MCP 行为一致 | `go test ./internal/apps ./internal/mcpserver -run TestApp -v` |
+| T014 | 建模引擎：`internal/modeling/{provision.go,ddl.go}`（schema+角色+默认权限供给；create_table/add_column 类型白名单；app_tables 元数据；NOTIFY reload） | T013 | 真 PG：建表成功、app 角色仅能访问本 schema、跨 schema 拒绝；DDL 注入用例被拒 | `APPDOCK_TEST_DSN=... go test ./internal/modeling -v` |
+| T015 | MCP schema+data 工具：`mcpserver/{tools_schema.go,tools_data.go}`（create_table/add_column/list_tables/describe_table；query/insert/update/delete 经内部 PostgREST 通道，参数契约见 contracts/mcp-tools.md） | T014 | 8 工具集成测试通过；update/delete 强制非空 filter；limit 上限生效 | `go test ./internal/mcpserver -run TestSchemaTools\|TestDataTools -v` |
+| T016 | 数据 token 换发与隔离：`internal/datatoken/token.go`、router 集成（会话→app token→/rest→PostgREST） | T014,T007 | 跨应用访问 100% 拒绝（SC-003）；token 过期拒绝 | `APPDOCK_TEST_DSN=... go test ./internal/datatoken ./internal/web -run TestIsolation -v` |
+| T017 | 接入包与凭据：`internal/auth/apikey.go`、skillpack handler（zip：SKILL+conventions+模板+含 key 的 mcp-config）、`web/portal/src/pages/Keys.tsx`、`skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}` | T013 | zip 内容完整；key 吊销后 MCP 调用被拒（US2 场景 5）；一人一 key | `go test ./internal/auth -run TestSkillpack\|TestAPIKey -v` |
+| T018 | 模板 SDK：`template/app/src/lib/platform.ts`（postMessage 取 token、数据 CRUD 封装、Accept-Profile）、示例 CRUD 页、本地 dev CORS 联调 | T016,T003 | 本地 `npm run dev` 预览可对本应用数据增删改查（US2 场景 4） | `cd template/app && npm run check`；手动预览联调 |
+
+**Checkpoint US2（Independent Test）**：全新账号下载接入包 → OpenCode 连接 → Agent 建应用建表 → 基于模板生成页面 → 本地预览 CRUD。对应 US2 全场景、SC-001（前半程）。
+
+## Phase 4: US3 双通道发布 [US3]（FR-008/009）
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T019 | 上传通道：`internal/publish/upload.go`（upload_sessions、一次性 URL/token、≤50MB）、REST `POST /api/uploads`（网页 multipart）与 MCP create_upload | T013 | 超限 413；token 一次性/过期拒绝；两通道共用 Service | `go test ./internal/publish -run TestUpload -v` |
+| T020 | 发布校验：`internal/publish/validate.go`（app.json 契约、入口存在、tables⊆本应用、zip-slip/软链防护） | T019 | contracts/app-manifest.md 全部非法用例 100% 拒绝且带原因（SC-007） | `go test ./internal/publish -run TestValidate -v` |
+| T021 | 发布落位：`internal/publish/release.go`（临时目录→原子 rename→versions 表→软链切换→NOTIFY；每应用互斥）、MCP publish_app | T020 | 并发发布串行；中断不破坏 current；发布 ≤60s 生效（SC-002） | `go test ./internal/publish -run TestRelease -v` |
+| T022 | 应用静态托管：`internal/web/router.go`（`/apps/<slug>/` → current 软链，缓存策略） | T021 | 发布后 URL 可访问；回滚后内容切换；路径穿越拒绝 | `go test ./internal/web -run TestAppStatic -v` |
+| T023 | 门户发布页：`web/portal/src/pages/{AppUpload,AppVersions}.tsx`（拖拽上传、版本历史展示） | T021,T012 | 网页通道发布成功；与 MCP 通道同包结果一致（US3 场景 2） | `cd web/portal && npm run check`；手动双通道对照 |
+
+**Checkpoint US3（Independent Test）**：同一 zip 分别经 MCP/网页发布 → 门户均可打开且行为一致；五类非法包全部被拒并明示原因。对应 US3 全场景、SC-002/007。
+
+## Phase 5: US4 门户展示与使用 [US4]（FR-010）
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T024 | 门户主页：`web/portal/src/pages/{Home,AppView}.tsx`（应用列表+元信息+搜索、iframe 容器、postMessage token 握手） | T022,T016 | 列表展示已上架应用；点开可用；token 不经 URL 传递 | `cd web/portal && npm run check`；手动走查 |
+| T025 | E2E 脚本：`scripts/e2e.sh`（建号→登录→建应用→建表→上传发布→门户列表→数据 CRUD→跨应用拒绝→回滚） | T024 | 脚本全绿；作为后续每批回归入口 | `make e2e` |
+
+**Checkpoint US4（Independent Test）**：两个应用各自录数据互不可见；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验。
+
+## Phase 6: US5 版本与回滚 [US5]（FR-009）
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T026 | 回滚与 GC：`internal/publish/release.go`（rollback、保留 10 版 GC）、MCP rollback_app、REST rollback、门户回滚按钮 | T021,T023 | 回滚 ≤10s 生效（SC-004）；GC 永不删 current/最新版；操作落审计 | `go test ./internal/publish -run TestRollback\|TestGC -v` |
+
+**Checkpoint US5**：v1→v2→回滚 v1，门户行为恢复且审计可查。
+
+## Phase 7: US6 下架与审计 [US6]（FR-010/011）
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T027 | 下架/上架与审计页：`internal/apps/service.go`、REST、`web/portal/src/pages/Audit.tsx`（admin） | T024,T011 | 下架即从门户消失、数据保留、可重新上架；审计页可查五类操作 | `go test ./internal/apps -run TestUnpublish -v`；`npm run check` |
+
+**Checkpoint US6**：下架→列表消失→数据仍在→重新上架；管理员审计页核对记录。
+
+## Phase 8: Polish
+
+| 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
+|------|----------------|------|----------|----------|
+| T028 [P] | get_logs 工具与磁盘水位：`mcpserver/tools_debug.go`、`internal/publish/disk.go`（告警阈值、发布明示告警） | T021 | 本人应用发布日志可查；水位告警触发用例通过 | `go test ./internal/mcpserver ./internal/publish -run TestLogs\|TestDisk -v` |
+| T029 [P] | 离线安装定稿：`deploy/install.sh`（initdb+迁移+起服务+初始管理员）、`deploy/offline-manifest.md`、`docs/quickstart.md` | T004,T005 | 干净目录演练全流程成功（模拟断网：物料本地化） | `bash -n deploy/install.sh`；干净目录安装演练 |
+| T030 | 全量验收与回写：`docs/verification/m1-acceptance.md`（SC-001~007 逐条证据）、spec/plan 状态回写 | T009–T029 | 7 条 SC 全过或残留项明示；Converge 完成 | `make e2e` + 验收清单人工核对 |
+
+## FR 覆盖矩阵（门禁：无遗漏、无孤儿任务）
+
+| FR | 任务 | FR | 任务 |
+|----|------|----|------|
+| FR-001 | T010 | FR-007 | T015,T016 |
+| FR-002 | T006,T010,T012 | FR-008 | T019–T023 |
+| FR-003 | T017 | FR-009 | T021,T026 |
+| FR-004 | T008,T013,T015,T019,T021,T026,T028 | FR-010 | T022,T024,T027 |
+| FR-005 | T013 | FR-011 | T011,T027 |
+| FR-006 | T014,T015 | FR-012 | T004,T029 |
+
+## 执行批次建议（阶段4 默认每批 1–2 任务）
+
+B1: T001 → B2: T002+T003[P] → B3: T004+T005 → B4: T006 → B5: T007+T008 → B6: T009（真机门禁）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
