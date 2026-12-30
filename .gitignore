@@ -1,6 +1,8 @@
 bin/
 data/
 node_modules/
+offline/
+.pgtest/
 web/portal/dist/*
 !web/portal/dist/index.html
 template/app/dist/

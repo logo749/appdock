@@ -1,0 +1,17 @@
+[Unit]
+Description=AppDock PostgreSQL 17 (portable, loopback only)
+After=network.target
+
+[Service]
+Type=simple
+User=appdock
+Group=appdock
+ExecStart=/opt/appdock/pg/bin/postgres -D /opt/appdock/data/pg -p 5433 -h 127.0.0.1 -k /tmp
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

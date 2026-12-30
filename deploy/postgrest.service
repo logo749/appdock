@@ -1,0 +1,16 @@
+[Unit]
+Description=AppDock PostgREST (data API, loopback only)
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=appdock
+Group=appdock
+ExecStart=/opt/appdock/bin/postgrest /opt/appdock/etc/postgrest.conf
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

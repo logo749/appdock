@@ -1,0 +1,18 @@
+[Unit]
+Description=AppDock platform (portal + management API + MCP + app hosting)
+After=postgresql.service postgrest.service
+Wants=postgrest.service
+
+[Service]
+Type=simple
+User=appdock
+Group=appdock
+WorkingDirectory=/opt/appdock
+EnvironmentFile=/opt/appdock/etc/appdock.env
+ExecStart=/opt/appdock/bin/appdock
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
