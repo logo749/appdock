@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AppDock E2E 验证脚本。当前：构建→启动→健康检查→门户内嵌→SPA回退→优雅退出。
+# AppDock E2E 验证脚本。当前：构建→启动→健康检查→门户内嵌→SPA回退→/mcp鉴权→优雅退出。
 # T025 扩展为完整业务闭环（建号→建应用→建表→发布→门户→数据→回滚）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,6 +38,10 @@ echo "[e2e] 门户首页 OK（go:embed）"
 SPA=$(curl -sf "http://127.0.0.1:${PORT}/login")
 echo "$SPA" | grep -q "AppDock" || { echo "[e2e] FAIL: SPA 路由回退失败"; exit 1; }
 echo "[e2e] SPA 回退 OK（/login）"
+
+MCP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:${PORT}/mcp" -H "Content-Type: application/json" -d '{}')
+[ "$MCP_CODE" = "401" ] || { echo "[e2e] FAIL: /mcp 未认证应 401，实际 ${MCP_CODE}"; exit 1; }
+echo "[e2e] /mcp 未认证 401 OK"
 
 echo "[e2e] 优雅退出验证 (SIGTERM)"
 kill -TERM "$PID"

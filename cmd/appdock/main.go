@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,8 +11,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/logo749/appdock/internal/auth"
 	"github.com/logo749/appdock/internal/config"
-	"github.com/logo749/appdock/web/portal"
+	"github.com/logo749/appdock/internal/mcpserver"
+	"github.com/logo749/appdock/internal/web"
 )
 
 // version 由构建注入（-ldflags "-X main.version=..."），默认 dev。
@@ -29,13 +30,25 @@ func main() {
 		os.Exit(1)
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", handleHealth)
-	mux.Handle("/", portal.Handler()) // 门户静态（go:embed）；T007 重构为完整路由
+	var issuer *auth.TokenIssuer
+	if cfg.JWTSecret != "" {
+		issuer, err = auth.NewTokenIssuer(cfg.JWTSecret)
+		if err != nil {
+			slog.Error("JWT 密钥非法", "error", err)
+			os.Exit(1)
+		}
+	} else {
+		slog.Warn("APPDOCK_JWT_SECRET 未配置：受保护接口不可用（仅限冒烟/开发）")
+	}
+
+	// MCP：API Key 存储鉴权在 T017 接入；此前 /mcp 鉴权返回 503。
+	mcpHandler := mcpserver.New(nil, version).Handler()
+
+	router := web.NewRouter(web.Deps{Config: cfg, Issuer: issuer, Version: version, MCP: mcpHandler})
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           mux,
+		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -68,13 +81,4 @@ func main() {
 		}
 		slog.Info("appdock 已退出")
 	}
-}
-
-// handleHealth 为最小健康检查；磁盘水位等字段在 T028 扩展。
-func handleHealth(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"status":  "ok",
-		"version": version,
-	})
 }
