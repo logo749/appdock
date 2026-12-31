@@ -45,14 +45,23 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// appView 应用出参：元数据 + 数据面接入提示（与 MCP create_app 出参对齐）。
-func appView(a store.App) map[string]any {
+// appView 应用出参：元数据 + 数据面接入提示（与 MCP create_app 出参对齐）+ 负责人名（US4）。
+func appView(a store.App, ownerName string) map[string]any {
 	return map[string]any{
 		"slug": a.Slug, "display_name": a.DisplayName, "description": a.Description,
-		"icon": a.Icon, "status": a.Status, "owner_id": a.OwnerID,
+		"icon": a.Icon, "status": a.Status, "owner_id": a.OwnerID, "owner_name": ownerName,
 		"current_version": a.CurrentVersion, "created_at": a.CreatedAt,
 		"rest_base": "/rest", "profile": "app_" + a.Slug,
 	}
+}
+
+// ownerNames 尽力取负责人名（元信息非关键路径，失败降级为空不阻断业务）。
+func ownerNames(r *http.Request, svc *Service, ids []int64) map[int64]string {
+	names, err := svc.OwnerNames(r.Context(), ids)
+	if err != nil {
+		return map[int64]string{}
+	}
+	return names
 }
 
 func handleCreate(w http.ResponseWriter, r *http.Request, svc *Service) {
@@ -72,7 +81,7 @@ func handleCreate(w http.ResponseWriter, r *http.Request, svc *Service) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, appView(a))
+	writeJSON(w, http.StatusCreated, appView(a, ownerNames(r, svc, []int64{uid})[uid]))
 }
 
 func handleList(w http.ResponseWriter, r *http.Request, svc *Service) {
@@ -82,9 +91,14 @@ func handleList(w http.ResponseWriter, r *http.Request, svc *Service) {
 		writeErr(w, err)
 		return
 	}
+	ids := make([]int64, 0, len(list))
+	for _, a := range list {
+		ids = append(ids, a.OwnerID)
+	}
+	names := ownerNames(r, svc, ids)
 	views := make([]map[string]any, 0, len(list))
 	for _, a := range list {
-		views = append(views, appView(a))
+		views = append(views, appView(a, names[a.OwnerID]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"apps": views})
 }
@@ -96,5 +110,5 @@ func handleGet(w http.ResponseWriter, r *http.Request, svc *Service) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, appView(a))
+	writeJSON(w, http.StatusOK, appView(a, ownerNames(r, svc, []int64{a.OwnerID})[a.OwnerID]))
 }

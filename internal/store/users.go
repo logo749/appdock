@@ -150,3 +150,25 @@ func (s *Store) EnsureInitialAdmin(ctx context.Context, passwordHash string) (bo
 	}
 	return true, nil
 }
+
+// UsernamesByIDs 批量取用户名（US4 门户元信息负责人展示）。
+func (s *Store) UsernamesByIDs(ctx context.Context, ids []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT id, username FROM platform.users WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}

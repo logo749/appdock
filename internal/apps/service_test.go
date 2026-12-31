@@ -241,7 +241,7 @@ func TestAppREST(t *testing.T) {
 		"slug": "expense-app", "display_name": "报销助手", "description": "差旅报销",
 	})
 	if status != 201 || body["slug"] != "expense-app" || body["status"] != "draft" ||
-		body["rest_base"] != "/rest" || body["profile"] != "app_expense-app" {
+		body["rest_base"] != "/rest" || body["profile"] != "app_expense-app" || body["owner_name"] != "alice" {
 		t.Fatalf("创建出参不符: %d %v", status, body)
 	}
 
@@ -264,11 +264,14 @@ func TestAppREST(t *testing.T) {
 		t.Fatalf("非法 slug 应 400: %d %v", status, body)
 	}
 
-	// 列表：alice 见自己；bob 空
+	// 列表：alice 见自己（含负责人名，US4 元信息）；bob 空
 	status, body = e.do(t, "GET", "/api/apps", aliceTok, nil)
 	appsList, _ := body["apps"].([]any)
 	if status != 200 || len(appsList) != 1 {
 		t.Fatalf("alice 列表不符: %d %v", status, body)
+	}
+	if first, _ := appsList[0].(map[string]any); first["owner_name"] != "alice" {
+		t.Fatalf("列表负责人名不符: %v", appsList[0])
 	}
 	status, body = e.do(t, "GET", "/api/apps", bobTok, nil)
 	appsList, _ = body["apps"].([]any)

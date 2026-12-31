@@ -110,6 +110,11 @@ func (s *Service) ListMine(ctx context.Context, userID int64) ([]store.MineApp, 
 	return s.st.ListMyApps(ctx, userID)
 }
 
+// OwnerNames 批量取负责人用户名（US4 门户元信息；查询失败由调用方降级为空）。
+func (s *Service) OwnerNames(ctx context.Context, ids []int64) (map[int64]string, error) {
+	return s.st.UsernamesByIDs(ctx, ids)
+}
+
 // RequireManage 管理权限门禁（发布/回滚/建模/下架用）：仅创建者与 admin。
 func (s *Service) RequireManage(ctx context.Context, userID int64, slug string) (store.App, error) {
 	a, err := s.st.AppBySlug(ctx, slug)
