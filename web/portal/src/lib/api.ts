@@ -38,6 +38,7 @@ export interface AppSummary {
   icon: string
   status: "draft" | "published" | "unpublished"
   owner_id: number
+  owner_name: string
   current_version: number | null
   created_at: string
   rest_base: string
@@ -138,6 +139,8 @@ export const api = {
   getApp: (slug: string) => request<AppSummary>("GET", `/api/apps/${slug}`),
   /** 版本历史（owner/admin）。 */
   listVersions: (slug: string) => request<{ versions: AppVersion[] }>("GET", `/api/apps/${slug}/versions`),
+  /** 换发应用数据 token（published 全员；draft/unpublished 仅 owner/admin）。iframe 握手注入，不经 URL。 */
+  getAppToken: (slug: string) => request<{ token: string; expires_in: number }>("POST", `/api/apps/${slug}/token`),
   /** 网页通道发布：multipart(file+app)，同步校验→落位→发布（与 MCP publish_app 同 Service）。 */
   uploadApp: async (slug: string, file: File): Promise<PublishResult> => {
     const token = getToken()

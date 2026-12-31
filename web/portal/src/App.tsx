@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { api, clearToken, getToken, type Me } from "@/lib/api"
 import AppUpload from "@/pages/AppUpload"
 import AppVersions from "@/pages/AppVersions"
+import AppView from "@/pages/AppView"
 import ChangePassword from "@/pages/ChangePassword"
 import Home from "@/pages/Home"
 import Keys from "@/pages/Keys"
@@ -111,6 +112,14 @@ export default function App() {
         element={
           <RequireSession>
             <AppVersions />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/view/:slug"
+        element={
+          <RequireSession>
+            <AppView />
           </RequireSession>
         }
       />
