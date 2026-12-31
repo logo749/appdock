@@ -91,7 +91,7 @@
 |------|----------------|------|----------|----------|
 | T028 ✅ | get_logs 工具与磁盘水位：`mcpserver/tools_debug.go`、`internal/publish/disk.go`（告警阈值、发布明示告警） | T021 | 本人应用发布日志可查；水位告警触发用例通过 | `go test ./internal/mcpserver ./internal/publish -run TestLogs\|TestDisk -v` |
 | T029 ✅ [P] | 离线安装定稿：`deploy/install.sh`（initdb+迁移+起服务+初始管理员）、`deploy/offline-manifest.md`、`docs/quickstart.md` | T004,T005 | 干净目录演练全流程成功（模拟断网：物料本地化） | `bash -n deploy/install.sh`；干净目录安装演练 |
-| T030 | 全量验收与回写：`docs/verification/m1-acceptance.md`（SC-001~007 逐条证据）、spec/plan 状态回写 | T009–T029 | 7 条 SC 全过或残留项明示（T009 豁免已记录）；Converge 完成 | `make e2e` + 验收清单人工核对 |
+| T030 ✅ | 全量验收与回写：`docs/verification/m1-acceptance.md`（SC-001~007 逐条证据）、spec/plan 状态回写 | T009–T029 | 7 条 SC 全过或残留项明示（T009 豁免已记录）；Converge 完成 | `make e2e` + 验收清单人工核对 |
 
 ## FR 覆盖矩阵（门禁：无遗漏、无孤儿任务）
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026 ✅（US5 Checkpoint 达成）→ B20: T027 ✅（US6 Checkpoint 达成）→ B21: T028 ✅ + T029 ✅ → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026 ✅（US5 Checkpoint 达成）→ B20: T027 ✅（US6 Checkpoint 达成）→ B21: T028 ✅ + T029 ✅ → B22: T030 ✅（终验通过，Converge 完成）
 
 ## 执行记录
 
@@ -295,3 +295,10 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - 验证（全部通过）：`bash -n` install.sh/make-npm-snapshot.sh ✅；`--check`（APPDOCK_PORTS="18201 13201 5544"）✅；**干净目录完整安装演练**（mktemp 目录 + `--no-service`）✅——initdb/迁移/健康检查一次通过；对已安装实例功能验收 ✅ 9 项：health 含 disk_usage_pct=11.6、admin 首登 must_change=true、改密 200、建号 201、开发者 skillpack 200（zip 22 文件含 SKILL.md+mcp-config）、匿名 /rest 401、匿名 /mcp 401、门户 / 200、PostgREST 直连 401；`--stop` ✅ 端口释放。**npm 快照演练** ✅：生成 tar.gz+sha256（7645080e…）；净室（仅源码+快照解压，无 npm install）`npm run build` 模板与门户均成功（dist/app.json、dist/index.html 产出）。
 - 实现备忘/偏差㉒：①**root+systemd 生产路径在开发 VM 无法实测**（非 root、systemd 不可用）——`su -s /bin/bash appdock -c` 与 systemctl 链路仅静态审查，`--no-service` 全链路已实测；首次生产安装建议先 `--check`；②bash `set -e` 下 `[ cond ] && x=1` 条件为假即整脚本退出（install.sh 曾踩，已改 if）；③快照含 node_modules 全量（~390MB 源，tar.gz 后随包交付），排除 .vite 缓存；④重复安装幂等边界：PGDATA/env 不重置，但**服务运行中重复执行会被端口预检拦下**（属预期防呆）。
 - commit：e2b54be（deploy/install.sh、deploy/postgrest.conf、deploy/appdock.service、deploy/postgrest.service、scripts/make-npm-snapshot.sh、docs/quickstart.md、deploy/offline-manifest.md）
+
+### B22 / T030（2026-12-31）✅ —— 终验通过 + Converge 完成
+- 终验套件（全部实跑通过）：①`go test -p 1 -count=1 ./...` **11 包全绿（强制重跑非缓存）**；②`make e2e` **57/57**；③门户 `npm run check` ✅（tsc+vitest 36/36+build，gzip 143.14KB）+ 模板 `npm run check` ✅（tsc+vitest 14/14+build，gzip 91.72KB）；④**SC-006 性能探针**（真实二进制+独立 DATA_DIR 手工构造 perf-app 版本目录+current 软链）：门户 / 8.8ms、/login 1.7ms、应用静态页 1.2ms、300KB 资源 1.7ms——远小于 2s（回环测量，内网余量充足）。
+- 交付：新建 `docs/verification/m1-acceptance.md`——终验命令结果表、**SC-001~007 逐条证据**（SC-001 脚本模拟+T009 豁免、SC-002 秒级生效+双通道一致、SC-003 双层隔离+全路径 401、SC-004 秒级回滚、SC-005 物料本地化零网络安装演练、SC-006 探针数据、SC-007 16 非法用例）、US1–US6 Checkpoint 汇总、**残留项 3 条明示**（OpenCode 真机豁免/root+systemd 生产路径待复核/真实用户指标待上线验证）。
+- Converge 回写：spec.md Status→**Implemented**（含残留注记）；plan.md **Actual Deviations** 按 D1–D8 决策逐项回写实际偏差与理由（①–㉒汇总）；tasks.md T030 ✅、批次线 B22 ✅、本记录。
+- **M1 结论：通过。** T001–T030 全部完成（T009 用户豁免 ⊘）；FR-001~012 无遗漏；US1–US6 Checkpoint 全达成。
+- commit：见本批推送（docs/verification/m1-acceptance.md、spec.md、plan.md、tasks.md）
