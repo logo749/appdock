@@ -104,6 +104,9 @@ func TestPreConfig(t *testing.T) {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	// 清空应用（事务内，回滚后恢复），保证空集断言确定；先清子表满足外键
+	if _, err := tx.Exec(ctx, `DELETE FROM platform.upload_sessions`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM platform.app_tables`); err != nil {
 		t.Fatal(err)
 	}
