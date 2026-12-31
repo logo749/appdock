@@ -156,6 +156,7 @@ func RegisterREST(rt *web.Router, s *Service) {
 	rt.PublicAPI("PUT /api/uploads/{id}/raw", s.handleRaw)
 	rt.API("POST /api/uploads", s.handleMultipart)
 	rt.API("GET /api/apps/{slug}/versions", s.handleVersions)
+	rt.API("POST /api/apps/{slug}/rollback", s.handleRollback)
 }
 
 // handleRaw PUT /api/uploads/{id}/raw?token=：一次性 token 直传 zip 字节。

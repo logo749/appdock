@@ -99,3 +99,15 @@ func (s *Store) SetAppCurrent(ctx context.Context, appID int64, version int) err
 	}
 	return nil
 }
+
+// DeleteVersion 删除版本记录（GC 用，T026；调用方负责先删目录并确保护留规则）。
+func (s *Store) DeleteVersion(ctx context.Context, appID int64, version int) error {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM platform.app_versions WHERE app_id = $1 AND version = $2`, appID, version)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -124,6 +125,8 @@ func (s *Service) Release(ctx context.Context, app store.App, userID int64, zipP
 		ActorID: audit.ActorPtr(userID), Action: audit.ActionPublish, ObjectType: "app", ObjectID: app.Slug,
 		Result: audit.ResultOK, Detail: map[string]any{"version": n, "semver": m.Version, "channel": channel},
 	})
+	// 版本 GC（保留最近 10 版，current/最新版永不删）：best-effort，失败不影响发布结果。
+	s.gcVersions(ctx, app, n)
 	return ReleaseResult{
 		Version: n, Semver: m.Version, URL: "/apps/" + app.Slug + "/",
 		PublishedAt: v.CreatedAt.UTC().Format(time.RFC3339),
@@ -234,4 +237,105 @@ func (s *Service) handleVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{"versions": vs})
+}
+
+// keepVersions 版本 GC 保留数（plan：最近 10 版，current 与最新版永不清理）。
+const keepVersions = 10
+
+// RollbackResult 回滚出参（契约 mcp-tools.md rollback_app / rest-api.md rollback）。
+type RollbackResult struct {
+	CurrentVersion int `json:"current_version"`
+}
+
+// Rollback 回滚到任一保留版本（T026，US5）：互斥 → 版本存在性 → 软链预置 → DB 切换 → 软链原子覆盖 → 审计。
+// 与发布同序（DB 先于软链）：DB 已切而软链失败时磁盘 current 仍指旧版，明示人工介入。
+func (s *Service) Rollback(ctx context.Context, userID int64, slug string, version int) (RollbackResult, error) {
+	app, err := s.apps.RequireManage(ctx, userID, slug)
+	if err != nil {
+		return RollbackResult{}, err
+	}
+	unlock := s.locks.lock(app.ID)
+	defer unlock()
+
+	v, err := s.st.VersionByNumber(ctx, app.ID, version)
+	if errors.Is(err, store.ErrNotFound) {
+		return RollbackResult{}, errf("NOT_FOUND", "版本不存在或已被 GC："+strconv.Itoa(version))
+	}
+	if err != nil {
+		return RollbackResult{}, errf("INTERNAL", "版本读取失败")
+	}
+	if _, err := os.Stat(v.DirPath); err != nil {
+		return RollbackResult{}, errf("NOT_FOUND", "版本目录缺失（可能已被 GC），无法回滚："+strconv.Itoa(version))
+	}
+
+	appDir := filepath.Join(s.dataDir, "apps", app.Slug)
+	linkTmp := filepath.Join(appDir, ".current-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+	if err := os.Symlink(filepath.Join("versions", strconv.Itoa(version)), linkTmp); err != nil {
+		return RollbackResult{}, errf("INTERNAL", "软链预置失败，current 未变")
+	}
+	from := 0
+	if app.CurrentVersion != nil {
+		from = *app.CurrentVersion
+	}
+	if err := s.st.SetAppCurrent(ctx, app.ID, version); err != nil {
+		_ = os.Remove(linkTmp)
+		return RollbackResult{}, errf("INTERNAL", "回滚落库失败，current 未变")
+	}
+	if err := os.Rename(linkTmp, filepath.Join(appDir, "current")); err != nil {
+		s.audit.Record(ctx, audit.Entry{
+			ActorID: audit.ActorPtr(userID), Action: audit.ActionRollback, ObjectType: "app", ObjectID: app.Slug,
+			Result: audit.ResultError, Detail: map[string]any{"version": version, "error": "软链切换失败，需人工介入"},
+		})
+		return RollbackResult{}, errf("INTERNAL", "软链切换失败，磁盘 current 未变，需人工介入")
+	}
+	s.audit.Record(ctx, audit.Entry{
+		ActorID: audit.ActorPtr(userID), Action: audit.ActionRollback, ObjectType: "app", ObjectID: app.Slug,
+		Result: audit.ResultOK, Detail: map[string]any{"version": version, "from": from},
+	})
+	return RollbackResult{CurrentVersion: version}, nil
+}
+
+// gcVersions 清理超出保留数的旧版本（目录+DB 记录）。current 与最新版永不删；失败仅记日志不阻断发布。
+func (s *Service) gcVersions(ctx context.Context, app store.App, current int) {
+	vs, err := s.st.ListVersions(ctx, app.ID) // 新→旧
+	if err != nil {
+		slog.WarnContext(ctx, "GC 版本列表读取失败", "app", app.Slug, "error", err)
+		return
+	}
+	latest := 0
+	if len(vs) > 0 {
+		latest = vs[0].Version
+	}
+	for i, v := range vs {
+		if i < keepVersions || v.Version == current || v.Version == latest {
+			continue
+		}
+		if err := os.RemoveAll(v.DirPath); err != nil {
+			slog.WarnContext(ctx, "GC 版本目录删除失败", "app", app.Slug, "version", v.Version, "error", err)
+			continue
+		}
+		if err := s.st.DeleteVersion(ctx, app.ID, v.Version); err != nil {
+			slog.WarnContext(ctx, "GC 版本记录删除失败", "app", app.Slug, "version", v.Version, "error", err)
+		}
+	}
+}
+
+// handleRollback POST /api/apps/{slug}/rollback（owner/admin，契约 rest-api.md）。
+func (s *Service) handleRollback(w http.ResponseWriter, r *http.Request) {
+	uid, _ := web.UserIDFrom(r.Context())
+	var req struct {
+		Version int `json:"version"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Version < 1 {
+		writeAppsError(w, errf("VALIDATION", "请求体须为 {\"version\": 正整数}"))
+		return
+	}
+	res, err := s.Rollback(r.Context(), uid, r.PathValue("slug"), req.Version)
+	if err != nil {
+		writeAppsError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(res)
 }
