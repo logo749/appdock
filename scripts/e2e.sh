@@ -1,278 +1,309 @@
 #!/usr/bin/env bash
 # AppDock E2E 完整闭环（T025 US4 + T026 US5 回滚 + T027 US6 下架/审计 + T028 日志/水位 + 002 M2 数据管理）。
-# 用法：APPDOCK_TEST_DSN=postgres://appdock_admin@127.0.0.1:5434/postgres?sslmode=disable ./scripts/e2e.sh
-# 依赖：Go、Node（模板 npm ci）、offline/pg17（测试库）、offline/postgrest、curl、python3。
-# 流程：建号 → 双应用建表 → MCP 发布 A → 网页发布 B → SPA 托管 → MCP CRUD → 数据隔离 →
-#       回滚闭环 → 下架/上架 + 审计 → get_logs/水位 → 优雅退出。断言失败即非零退出。
+# 流程：构建→清场→起 PostgREST+appdock→建号登录→双用户双应用→建表→MCP 上传发布→
+#       门户列表元信息→静态托管→MCP 数据 CRUD→数据 token /rest CRUD→跨应用拒绝→
+#       网页通道发布→SPA/bundle→回滚闭环（MCP+REST，v1→v2→v1→v2）→
+#       下架/重新上架+审计查询→get_logs/磁盘水位→优雅退出。
+# 前置：开发机 PG 在跑（APPDOCK_TEST_DSN）、offline/postgrest 物料、Go、python3、curl。
+# 注意：登录限速 5 次/分钟/IP，本脚本登录 3 次；连续两次运行请间隔 ≥1 分钟。
 set -u
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DSN="${APPDOCK_TEST_DSN:?需设置 APPDOCK_TEST_DSN}"
-PORT=$(python3 - <<'PY'
-import socket
-s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()
-PY
-)
-PGRST_PORT=$(python3 - <<'PY'
-import socket
-s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()
-PY
-)
-BASE="http://127.0.0.1:$PORT"
-DATA=$(mktemp -d)
-PGRST_PID=""; APP_PID=""
+cd "$(dirname "$0")/.."
+GO=${GO:-go}
+DSN=${APPDOCK_TEST_DSN:-}
+[ -n "$DSN" ] || { echo "[e2e] FAIL: 需设置 APPDOCK_TEST_DSN（测试 PG）"; exit 1; }
+[ -x offline/postgrest ] || { echo "[e2e] FAIL: 缺 offline/postgrest 物料"; exit 1; }
+
 PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "[e2e] PASS: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "[e2e] FAIL: $1 :: $2"; }
-cleanup() {
-  [ -n "$APP_PID" ] && kill -TERM "$APP_PID" 2>/dev/null
-  [ -n "$PGRST_PID" ] && kill "$PGRST_PID" 2>/dev/null
-  # 清场：删除本次应用 schema/role 与平台测试行（保留 admin 供下次）
-  "$ROOT/offline/pg17/bin/psql" "$DSN" -v ON_ERROR_STOP=1 -q <<SQL >/dev/null 2>&1
-DROP SCHEMA IF EXISTS "app_e2e-loop-a" CASCADE;
-DROP SCHEMA IF EXISTS "app_e2e-loop-b" CASCADE;
-DROP ROLE IF EXISTS "app_e2e-loop-a";
-DROP ROLE IF EXISTS "app_e2e-loop-b";
-TRUNCATE platform.api_keys, platform.publish_logs, platform.app_versions, platform.app_tables, platform.apps, platform.audit_logs RESTART IDENTITY CASCADE;
-DELETE FROM platform.users WHERE username LIKE 'e2edev%';
-SQL
+ok(){ PASS=$((PASS+1)); echo "[e2e] PASS: $1"; }
+bad(){ FAIL=$((FAIL+1)); echo "[e2e] FAIL: $1 -- $2"; }
+
+free_port(){ # $1=起始 $2=结束
+  local p
+  for p in $(seq "$1" "$2"); do
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then echo "$p"; return 0; fi
+  done
+  return 1
+}
+jget(){ python3 -c "import sys,json;print(json.load(sys.stdin)$1)" 2>/dev/null; }
+
+PORT=$(free_port 18080 18110) || { echo "[e2e] FAIL: 无空闲 appdock 端口"; exit 1; }
+PPORT=$(free_port 13100 13130) || { echo "[e2e] FAIL: 无空闲 PostgREST 端口"; exit 1; }
+BASE="http://127.0.0.1:${PORT}"
+SECRET='e2e-secret-0123456789abcdef0123456789'
+DATA=$(mktemp -d /tmp/appdock-e2e-XXXXXX)
+CONF="$DATA/postgrest.conf"
+ADK_PID=""; PGRST_PID=""
+cleanup(){
+  [ -n "$ADK_PID" ] && kill -TERM "$ADK_PID" 2>/dev/null
+  [ -n "$PGRST_PID" ] && kill -TERM "$PGRST_PID" 2>/dev/null
+  wait 2>/dev/null
   rm -rf "$DATA"
 }
 trap cleanup EXIT
 
-jget() { python3 -c "import sys,json; d=json.load(sys.stdin); print(d$1)"; }
+echo "[e2e] 构建"
+$GO build -trimpath -o bin/appdock ./cmd/appdock || { echo "[e2e] FAIL: 构建失败"; exit 1; }
 
-# MCP 调用：输出 JSON {isError, data|text}
-mcp() { # $1=key $2=tool $3=argsJSON
-  curl -s "$BASE/mcp" -H "Authorization: Bearer $1" -H 'Content-Type: application/json' \
-    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" \
-  | python3 -c '
-import sys,json
-d=json.load(sys.stdin)
-r=d.get("result",{})
-out={"isError":r.get("isError",False)}
-if "structuredContent" in r: out["data"]=r["structuredContent"]
-else: out["text"]=(r.get("content") or [{}])[0].get("text","")
-print(json.dumps(out,ensure_ascii=False))'
-}
+echo "[e2e] 清场测试库（tmpe2e）"
+DSN="$DSN" $GO run ./tmpe2e || { echo "[e2e] FAIL: 清场失败"; exit 1; }
 
-mkzip() { # $1=semver $2=name $3=out.zip [$4=index.html]
-  local W="$DATA/w-$1"; mkdir -p "$W"
-  cp -r "$ROOT/templates/app-template/." "$W/"
-  rm -rf "$W/node_modules"
-  python3 - "$W" "$1" "$2" <<'PY'
-import json,sys
-p=sys.argv[1]+"/appdock.json"
-d=json.load(open(p)); d["version"]=sys.argv[2]; d["display_name"]=sys.argv[3]
-json.dump(d,open(p,"w"),ensure_ascii=False)
-PY
-  if [ -n "${4:-}" ]; then cp "$4" "$W/index.html"; fi
-  (cd "$W" && zip -qr "$3" .)
-}
-
-upload_put() { # $1=token $2=uploadUrl $3=zip -> http code
-  curl -s -o "$DATA/put.json" -w '%{http_code}' -X PUT "$BASE$2" \
-    -H "Authorization: Bearer $1" -F "file=@$3" -F "changelog=e2e"
-}
-
-echo "[e2e] build"
-cd "$ROOT"
-export PATH="$HOME/sdk/go/bin:$PATH"
-go build -o bin/appdock ./cmd/appdock || { echo "build fail"; exit 1; }
-
-# PostgREST（JWT 密钥与平台一致）
-SECRET="e2e-secret-0123456789abcdef0123456789abcdef"
-ENC_DSN=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1],safe=''))" "$DSN")
-cat > "$DATA/pgrst.conf" <<EOF
-db-uri = "$ENC_DSN"
-db-schemas = "public"
-db-anon-role = "appdock_admin"
+# PostgREST：authenticator 免密（测试 pg_hba trust），jwt-secret 与 appdock 共享
+PGURI=$(DSN="$DSN" python3 -c "
+import os,urllib.parse as u
+p=u.urlsplit(os.environ['DSN'])
+net='authenticator@'+p.hostname+(':'+str(p.port) if p.port else '')
+print(u.urlunsplit(p._replace(netloc=net)))
+")
+cat > "$CONF" <<EOF
+db-uri = "$PGURI"
+db-schemas = "platform_empty"
+db-pre-config = "platform.postgrest_pre_config"
 jwt-secret = "$SECRET"
-server-port = $PGRST_PORT
 server-host = "127.0.0.1"
+server-port = $PPORT
 EOF
-"$ROOT/offline/postgrest" "$DATA/pgrst.conf" > "$DATA/pgrst.log" 2>&1 &
+./offline/postgrest "$CONF" > "$DATA/postgrest.log" 2>&1 &
 PGRST_PID=$!
+APPDOCK_LISTEN="127.0.0.1:${PORT}" APPDOCK_DATABASE_URL="$DSN" APPDOCK_DATA_DIR="$DATA" \
+APPDOCK_POSTGREST_URL="http://127.0.0.1:${PPORT}" APPDOCK_JWT_SECRET="$SECRET" \
+APPDOCK_PUBLIC_URL="$BASE" APPDOCK_INITIAL_ADMIN_PASSWORD='e2e-initial-pw-1' \
+  ./bin/appdock > "$DATA/appdock.log" 2>&1 &
+ADK_PID=$!
 
-APPDOCK_LISTEN="127.0.0.1:$PORT" APPDOCK_DATA_DIR="$DATA/appdata" \
-APPDOCK_JWT_SECRET="$SECRET" APPDOCK_DATABASE_URL="$DSN" \
-APPDOCK_POSTGREST_URL="http://127.0.0.1:$PGRST_PORT" \
-APPDOCK_PUBLIC_URL="$BASE" APPDOCK_INITIAL_ADMIN_PASSWORD="e2e-initial-pw-1" \
-  "$ROOT/bin/appdock" > "$DATA/app.log" 2>&1 &
-APP_PID=$!
-for i in $(seq 1 50); do curl -sf "$BASE/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
-curl -sf "$BASE/healthz" >/dev/null || { echo "server not up"; cat "$DATA/app.log"; exit 1; }
-for i in $(seq 1 50); do curl -sf "http://127.0.0.1:$PGRST_PORT/" >/dev/null 2>&1 && break; sleep 0.2; done
+ready=0
+for _ in $(seq 1 50); do
+  if curl -sf "$BASE/api/health" >/dev/null 2>&1; then ready=1; break; fi
+  sleep 0.2
+done
+[ "$ready" = "1" ] || { echo "[e2e] FAIL: 服务未就绪"; cat "$DATA/appdock.log"; exit 1; }
+pgrst_ready=0
+for _ in $(seq 1 50); do
+  # 匿名被拒（401 PGRST302）即代表进程已监听——接受任意 HTTP 响应码，仅排除连接失败 000。
+  PC=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PPORT}/" 2>/dev/null)
+  if [ -n "$PC" ] && [ "$PC" != "000" ]; then pgrst_ready=1; break; fi
+  sleep 0.2
+done
+[ "$pgrst_ready" = "1" ] || { echo "[e2e] FAIL: PostgREST 未就绪"; cat "$DATA/postgrest.log"; exit 1; }
+ok "health + PostgREST 就绪"
 
-# ---- 建号（admin 首登改密 + 两开发者）----
-login() { curl -s -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' -d "{\"username\":\"$1\",\"password\":\"$2\"}"; }
-TA=$(login admin e2e-initial-pw-1 | jget "['token']")
-curl -s -X POST "$BASE/api/auth/change-password" -H "Authorization: Bearer $TA" -H 'Content-Type: application/json' \
-  -d '{"old_password":"e2e-initial-pw-1","new_password":"e2e-admin-pw-2"}' >/dev/null
-TA=$(login admin e2e-admin-pw-2 | jget "['token']")
-curl -s -X POST "$BASE/api/admin/users" -H "Authorization: Bearer $TA" -H 'Content-Type: application/json' -d '{"username":"e2edev1"}' > "$DATA/u1.json"
-curl -s -X POST "$BASE/api/admin/users" -H "Authorization: Bearer $TA" -H 'Content-Type: application/json' -d '{"username":"e2edev2"}' > "$DATA/u2.json"
-P1=$(jget "['initial_password']" < "$DATA/u1.json"); P2=$(jget "['initial_password']" < "$DATA/u2.json")
-T1=$(login e2edev1 "$P1" | jget "['token']"); T2=$(login e2edev2 "$P2" | jget "['token']")
-curl -s -X POST "$BASE/api/auth/change-password" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d "{\"old_password\":\"$P1\",\"new_password\":\"e2edev1-pw-2\"}" >/dev/null
-curl -s -X POST "$BASE/api/auth/change-password" -H "Authorization: Bearer $T2" -H 'Content-Type: application/json' -d "{\"old_password\":\"$P2\",\"new_password\":\"e2edev2-pw-2\"}" >/dev/null
-T1=$(login e2edev1 e2edev1-pw-2 | jget "['token']"); T2=$(login e2edev2 e2edev2-pw-2 | jget "['token']")
-K1=$(curl -s -X POST "$BASE/api/keys" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{"name":"k1"}' | jget "['key']")
-K2=$(curl -s -X POST "$BASE/api/keys" -H "Authorization: Bearer $T2" -H 'Content-Type: application/json' -d '{"name":"k2"}' | jget "['key']")
-[ -n "$TA" ] && [ -n "$K1" ] && [ -n "$K2" ] && ok "账号/Key 就绪" || bad "账号" "tokens missing"
+MCP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE/mcp" -H "Content-Type: application/json" -d '{}')
+[ "$MCP_CODE" = "401" ] && ok "/mcp 未认证 401" || bad "/mcp 未认证" "$MCP_CODE"
 
-# ---- US1/US2：两应用建表（MCP）----
-R=$(mcp "$K1" create_app '{"slug":"e2e-loop-a","display_name":"E2E应用A"}')
-[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "create_app A" || bad "create_app A" "$R"
-R=$(mcp "$K2" create_app '{"slug":"e2e-loop-b","display_name":"E2E应用B"}')
-[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "create_app B" || bad "create_app B" "$R"
+mcp(){ # $1=key $2=tool $3=arguments JSON
+  curl -s -X POST "$BASE/mcp" -H "Authorization: Bearer $1" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" \
+  | python3 -c "
+import sys,json
+raw=sys.stdin.read()
+for line in raw.splitlines():
+    if line.startswith('data:'):
+        raw=line[5:].strip(); break
+d=json.loads(raw); r=d.get('result',{})
+sc=r.get('structuredContent')
+if sc is None:
+    print(json.dumps({'isError':r.get('isError',False),'text':r.get('content',[{}])[0].get('text','')}))
+else:
+    print(json.dumps({'isError':r.get('isError',False),'data':sc}))
+"
+}
+mkzip(){ # $1=semver $2=name $3=out $4=html内容
+  python3 -c "
+import zipfile,json
+m={'name':'$2','displayName':'E2E闭环应用','version':'$1','entry':'index.html','tables':['todos']}
+with zipfile.ZipFile('$3','w',zipfile.ZIP_DEFLATED) as z:
+    z.writestr('app.json',json.dumps(m,ensure_ascii=False))
+    z.writestr('index.html','<!doctype html><title>$1</title><body>$4</body>')
+    z.writestr('assets/app-e2e.js',\"console.log('e2e')\")
+"
+}
+upload_put(){ # $1=key $2=zip $3=slug → upload_id
+  local SZ; SZ=$(stat -c%s "$2")
+  local R; R=$(mcp "$1" create_upload "{\"app\":\"$3\",\"size_bytes\":$SZ}")
+  local URL; URL=$(echo "$R" | jget "['data']['upload_url']")
+  local ID; ID=$(echo "$R" | jget "['data']['upload_id']")
+  curl -s -o /dev/null -X PUT --data-binary @"$2" "$URL"
+  echo "$ID"
+}
+
+# ---- 账号（登录共 3 次，限速内）----
+TA=$(curl -s -X POST "$BASE/api/login" -H 'Content-Type: application/json' -d '{"username":"admin","password":"e2e-initial-pw-1"}' | jget "['token']")
+curl -s -X POST "$BASE/api/change-password" -H "Authorization: Bearer $TA" -H 'Content-Type: application/json' -d '{"old_password":"e2e-initial-pw-1","new_password":"e2e-admin-pw-2"}' >/dev/null
+curl -s -X POST "$BASE/api/users" -H "Authorization: Bearer $TA" -H 'Content-Type: application/json' -d '{"username":"e2edev1","role":"member","initial_password":"e2edev1-init-pw-1"}' >/dev/null
+curl -s -X POST "$BASE/api/users" -H "Authorization: Bearer $TA" -H 'Content-Type: application/json' -d '{"username":"e2edev2","role":"member","initial_password":"e2edev2-init-pw-1"}' >/dev/null
+T1=$(curl -s -X POST "$BASE/api/login" -H 'Content-Type: application/json' -d '{"username":"e2edev1","password":"e2edev1-init-pw-1"}' | jget "['token']")
+curl -s -X POST "$BASE/api/change-password" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{"old_password":"e2edev1-init-pw-1","new_password":"e2edev1-pw-2"}' >/dev/null
+T2=$(curl -s -X POST "$BASE/api/login" -H 'Content-Type: application/json' -d '{"username":"e2edev2","password":"e2edev2-init-pw-1"}' | jget "['token']")
+curl -s -X POST "$BASE/api/change-password" -H "Authorization: Bearer $T2" -H 'Content-Type: application/json' -d '{"old_password":"e2edev2-init-pw-1","new_password":"e2edev2-pw-2"}' >/dev/null
+K1=$(curl -s -X POST "$BASE/api/keys" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{"name":"e2e"}' | jget "['key']")
+K2=$(curl -s -X POST "$BASE/api/keys" -H "Authorization: Bearer $T2" -H 'Content-Type: application/json' -d '{"name":"e2e"}' | jget "['key']")
+[ -n "$K1" ] && [ -n "$K2" ] && ok "建号登录改密×3 + 双 key" || bad "账号准备" "K1=$K1 K2=$K2"
+
+# ---- 双用户双应用 + 建表 ----
+R=$(mcp "$K1" create_app '{"slug":"e2e-loop-a","display_name":"闭环应用A"}')
+[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "dev1 create_app e2e-loop-a" || bad "create_app A" "$R"
+R=$(mcp "$K2" create_app '{"slug":"e2e-loop-b","display_name":"闭环应用B"}')
+[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "dev2 create_app e2e-loop-b" || bad "create_app B" "$R"
 R=$(mcp "$K1" create_table '{"app":"e2e-loop-a","table":"todos","columns":[{"name":"title","type":"text"},{"name":"done","type":"bool","default":"false"}]}')
-[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "create_table A.todos" || bad "create_table A" "$R"
+[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "A create_table todos" || bad "建表 A" "$R"
 R=$(mcp "$K2" create_table '{"app":"e2e-loop-b","table":"todos","columns":[{"name":"title","type":"text"}]}')
-[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "create_table B.todos" || bad "create_table B" "$R"
+[ "$(echo "$R" | jget "['isError']")" = "False" ] && ok "B create_table todos（同名表跨应用）" || bad "建表 B" "$R"
 
-# ---- US3：MCP 发布 A v1（模板构建）----
-mkzip 1.0.0 "E2E应用A" "$DATA/a-v1.zip"
-R=$(mcp "$K1" get_upload_url '{"app":"e2e-loop-a","version":"1.0.0"}')
-UP=$(echo "$R" | jget "['data']['upload_url']")
-CODE=$(upload_put "$T1" "$UP" "$DATA/a-v1.zip")
-[ "$CODE" = "200" ] && ok "MCP 通道发布 A v1" || bad "MCP 发布" "$CODE $(cat "$DATA/put.json")"
-R=$(mcp "$K1" publish_status '{"app":"e2e-loop-a","version":"1.0.0"}')
-[ "$(echo "$R" | jget "['data']['status']")" = "published" ] && ok "publish_status=published" || bad "publish_status" "$R"
+# ---- MCP 上传发布 A v1 ----
+mkzip 1.0.0 e2e-loop-a "$DATA/a-v1.zip" "E2E-LOOP-A-V1"
+ID=$(upload_put "$K1" "$DATA/a-v1.zip" e2e-loop-a)
+R=$(mcp "$K1" publish_app "{\"app\":\"e2e-loop-a\",\"upload_id\":\"$ID\"}")
+[ "$(echo "$R" | jget "['data']['version']")" = "1" ] && ok "MCP publish A v1" || bad "publish A" "$R"
+curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V1" && ok "静态托管匿名可达 A v1" || bad "静态 A" "missing"
 
-# ---- US4：门户列表双应用 + /rest 数据隔离 ----
-L=$(curl -s "$BASE/api/apps" -H "Authorization: Bearer $TA")
+# ---- 门户列表元信息（US4）----
+L=$(curl -s "$BASE/api/apps" -H "Authorization: Bearer $T2")
 echo "$L" | python3 -c "
 import sys,json
 apps=json.load(sys.stdin)['apps']
-slugs={a['slug'] for a in apps}
-assert {'e2e-loop-a','e2e-loop-b'}<=slugs, slugs
-assert all(a['url'].startswith('http') for a in apps)
-" && ok "门户列表：双应用可点开（url 含 origin）" || bad "门户列表" "$L"
-L=$(curl -s "$BASE/api/apps?mine=1" -H "Authorization: Bearer $T1")
-[ "$(echo "$L" | jget "['apps'][0]['slug']")" = "e2e-loop-a" ] && ok "mine=1 仅本人应用" || bad "mine" "$L"
+a=[x for x in apps if x['slug']=='e2e-loop-a'][0]
+b=[x for x in apps if x['slug']=='e2e-loop-b'][0]
+assert a['status']=='published' and a['current_version']==1 and a['owner_name']=='e2edev1', a
+assert b['status']=='draft' and b['owner_name']=='e2edev2', b
+assert len(apps)==2, apps
+" && ok "dev2 列表：published A（负责人 dev1）+ 本人 draft B" || bad "门户列表" "$L"
 
-DT_A=$(curl -s -X POST "$BASE/api/apps/e2e-loop-a/token" -H "Authorization: Bearer $T1" | jget "['token']")
-DT_B=$(curl -s -X POST "$BASE/api/apps/e2e-loop-b/token" -H "Authorization: Bearer $T2" | jget "['token']")
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/rest/todos" -H "Authorization: Bearer $DT_A" \
-  -H 'Content-Type: application/json' -H 'Content-Profile: app_e2e-loop-a' -H 'Prefer: return=representation' -d '{"title":"a1"}')
-[ "$CODE" = "201" ] && ok "/rest 写 A.todos（Accept-Profile 头路由）" || bad "/rest 写" "$CODE"
-ROWS=$(curl -s "$BASE/rest/todos?select=title" -H "Authorization: Bearer $DT_A" -H 'Accept-Profile: app_e2e-loop-a')
-[ "$ROWS" = '[{"title":"a1"}]' ] && ok "/rest 读 A 数据" || bad "/rest 读" "$ROWS"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/rest/todos?select=title" -H "Authorization: Bearer $DT_B" -H 'Accept-Profile: app_e2e-loop-a')
-[ "$CODE" = "403" ] || [ "$CODE" = "401" ] && ok "跨应用读被拒（$CODE）" || bad "隔离" "$CODE"
-
-# ---- MCP CRUD（US4 数据通道）----
+# ---- MCP 数据 CRUD（A）----
 R=$(mcp "$K1" insert_records '{"app":"e2e-loop-a","table":"todos","rows":[{"title":"a1"},{"title":"a2"}]}')
-[ "$(echo "$R" | jget "['data']['inserted']")" = "2" ] && ok "MCP insert 2 行" || bad "MCP insert" "$R"
-R=$(mcp "$K1" query_records '{"app":"e2e-loop-a","table":"todos","filter":{"col":"title","op":"eq","value":"a1"}}')
-A1ID=$(echo "$R" | jget "['data']['rows'][0]['id']")
-[ -n "$A1ID" ] && ok "MCP query filter 命中" || bad "MCP query" "$R"
-R=$(mcp "$K1" update_records "{\"app\":\"e2e-loop-a\",\"table\":\"todos\",\"filter\":{\"col\":\"id\",\"op\":\"eq\",\"value\":\"$A1ID\"},\"values\":{\"done\":true}}")
-[ "$(echo "$R" | jget "['data']['affected']")" = "1" ] && ok "MCP update affected=1" || bad "MCP update" "$R"
-R=$(mcp "$K1" query_records '{"app":"e2e-loop-a","table":"todos","filter":{"col":"title","op":"eq","value":"a2"}}')
-A2ID=$(echo "$R" | jget "['data']['rows'][0]['id']")
-R=$(mcp "$K1" delete_records "{\"app\":\"e2e-loop-a\",\"table\":\"todos\",\"filter\":{\"col\":\"id\",\"op\":\"eq\",\"value\":\"$A2ID\"}}")
-[ "$(echo "$R" | jget "['data']['affected']")" = "1" ] && ok "MCP delete affected=1" || bad "MCP delete" "$R"
+[ "$(echo "$R" | jget "['data']['count']")" = "2" ] && ok "MCP insert A×2" || bad "insert A" "$R"
+R=$(mcp "$K1" query_records '{"app":"e2e-loop-a","table":"todos","filter":[{"col":"title","op":"eq","value":"a1"}]}')
+[ "$(echo "$R" | jget "['data']['returned']")" = "1" ] && ok "MCP query A 过滤" || bad "query A" "$R"
+R=$(mcp "$K1" update_records '{"app":"e2e-loop-a","table":"todos","filter":[{"col":"title","op":"eq","value":"a1"}],"patch":{"done":true}}')
+[ "$(echo "$R" | jget "['data']['affected']")" = "1" ] && ok "MCP update A" || bad "update A" "$R"
+R=$(mcp "$K1" delete_records '{"app":"e2e-loop-a","table":"todos","filter":[{"col":"title","op":"eq","value":"a2"}]}')
+[ "$(echo "$R" | jget "['data']['affected']")" = "1" ] && ok "MCP delete A" || bad "delete A" "$R"
+
+# ---- 跨应用拒绝（SC-003）----
 R=$(mcp "$K2" query_records '{"app":"e2e-loop-a","table":"todos"}')
-echo "$R" | grep -q FORBIDDEN_APP && ok "MCP 跨应用数据拒绝" || bad "MCP 隔离" "$R"
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q FORBIDDEN_APP && ok "MCP 他人应用数据工具拒绝 FORBIDDEN_APP" || bad "MCP 跨应用" "$R"
+R=$(mcp "$K2" insert_records '{"app":"e2e-loop-b","table":"todos","rows":[{"title":"b1"}]}')
+[ "$(echo "$R" | jget "['data']['count']")" = "1" ] && ok "MCP insert B×1（各自录数）" || bad "insert B" "$R"
+DT_A=$(curl -s -X POST "$BASE/api/apps/e2e-loop-a/token" -H "Authorization: Bearer $T2" | jget "['token']")
+[ -n "$DT_A" ] && ok "published A 全员换发数据 token（dev2）" || bad "token A" "empty"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/rest/todos?select=title" -H "Authorization: Bearer $DT_A" -H 'Accept-Profile: app_e2e-loop-b')
+{ [ "$CODE" = "401" ] || [ "$CODE" = "403" ]; } && ok "A token 读 B schema 拒绝（$CODE，GRANT 硬隔离）" || bad "跨 schema" "$CODE"
+ROWS=$(curl -s "$BASE/rest/todos?select=title&order=id" -H "Authorization: Bearer $DT_A" -H 'Accept-Profile: app_e2e-loop-a')
+[ "$ROWS" = '[{"title":"a1"}]' ] && ok "A token 经 /rest 读 A：仅 a1（update/delete 后）" || bad "rest 读 A" "$ROWS"
+DT_B=$(curl -s -X POST "$BASE/api/apps/e2e-loop-b/token" -H "Authorization: Bearer $T2" | jget "['token']")
+ROWS=$(curl -s "$BASE/rest/todos?select=title" -H "Authorization: Bearer $DT_B" -H 'Accept-Profile: app_e2e-loop-b')
+[ "$ROWS" = '[{"title":"b1"}]' ] && ok "B token 经 /rest 读 B：仅 b1（两应用数据互不可见）" || bad "rest 读 B" "$ROWS"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/rest/todos" -H 'Accept-Profile: app_e2e-loop-a')
+[ "$CODE" = "401" ] && ok "匿名 /rest 拒绝 401" || bad "匿名 rest" "$CODE"
 
-# ---- US3：网页发布 B v1 + SPA/bundle ----
-mkzip 1.0.0 "E2E应用B" "$DATA/b-v1.zip"
-curl -s -X POST "$BASE/api/apps" -H "Authorization: Bearer $T2" -H 'Content-Type: application/json' -d '{"slug":"e2e-loop-b","display_name":"E2E应用B"}' >/dev/null
-U=$(curl -s -X POST "$BASE/api/apps/e2e-loop-b/versions" -H "Authorization: Bearer $T2" -H 'Content-Type: application/json' -d '{"semver":"1.0.0"}' | jget "['upload_url']")
-CODE=$(upload_put "$T2" "$U" "$DATA/b-v1.zip")
-[ "$CODE" = "200" ] && ok "网页通道发布 B v1" || bad "网页发布" "$CODE $(cat "$DATA/put.json")"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/apps/e2e-loop-b/")
-[ "$CODE" = "200" ] && ok "B SPA 入口 200" || bad "B SPA" "$CODE"
-ASSET=$(curl -s "$BASE/apps/e2e-loop-b/" | grep -o '/apps/e2e-loop-b/assets/index-[^"]*\.js' | head -1)
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$ASSET")
-[ "$CODE" = "200" ] && ok "B bundle 绝对路径可达" || bad "B bundle" "$CODE $ASSET"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/apps/e2e-loop-b/deep/link")
-[ "$CODE" = "200" ] && ok "B SPA fallback" || bad "B fallback" "$CODE"
-for P in / /login /keys /publish /versions /audit /users; do
+# ---- 网页通道发布 B（US3 回归）----
+mkzip 1.0.0 e2e-loop-b "$DATA/b-v1.zip" "E2E-LOOP-B-V1"
+CODE=$(curl -s -o "$DATA/b-pub.json" -w '%{http_code}' -X POST "$BASE/api/uploads" -H "Authorization: Bearer $T2" -F "app=e2e-loop-b" -F "file=@$DATA/b-v1.zip")
+[ "$CODE" = "201" ] && [ "$(jget "['version']" < "$DATA/b-pub.json")" = "1" ] && ok "网页 multipart 发布 B 201 v1" || bad "multipart B" "$CODE $(cat "$DATA/b-pub.json")"
+curl -s "$BASE/apps/e2e-loop-b/" | grep -q "E2E-LOOP-B-V1" && ok "静态托管 B 可达" || bad "静态 B" "missing"
+CH=$(curl -s "$BASE/api/apps/e2e-loop-b/versions" -H "Authorization: Bearer $T2" | jget "['versions'][0]['channel']")
+[ "$CH" = "web" ] && ok "B versions channel=web" || bad "channel B" "$CH"
+
+# ---- 门户 SPA 与 bundle ----
+for P in "/" "/view/e2e-loop-a" "/publish" "/versions"; do
   CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$P")
-  [ "$CODE" = "200" ] || bad "portal SPA $P" "$CODE"
+  [ "$CODE" = "200" ] && ok "SPA 回退 $P" || bad "SPA $P" "$CODE"
 done
-ok "门户 SPA 全路由回退"
+JS=$(curl -s "$BASE/" | grep -o '/assets/index-[^"]*\.js' | head -1)
+curl -s "$BASE$JS" > "$DATA/bundle.js"
+grep -q "应用码头" "$DATA/bundle.js" && grep -q "appdock:token" "$DATA/bundle.js" && ok "bundle 含主页与握手协议" || bad "bundle" "missing"
 
-# ---- US5：A v2 → 回滚 v1 → 再发 v3（MCP 与网页双通道闭环）----
-printf '<!doctype html><html><body>A-V2-MARKER</body></html>' > "$DATA/v2.html"
-mkzip 2.0.0 "E2E应用A" "$DATA/a-v2.zip" "$DATA/v2.html"
-R=$(mcp "$K1" get_upload_url '{"app":"e2e-loop-a","version":"2.0.0"}')
-UP=$(echo "$R" | jget "['data']['upload_url']")
-CODE=$(upload_put "$T1" "$UP" "$DATA/a-v2.zip")
-[ "$CODE" = "200" ] && ok "A v2 发布（MCP）" || bad "A v2" "$CODE"
-curl -s "$BASE/apps/e2e-loop-a/" | grep -q "A-V2-MARKER" && ok "v2 内容生效" || bad "v2 内容" "marker missing"
-U=$(curl -s -X POST "$BASE/api/apps/e2e-loop-a/versions/1.0.0/rollback" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{}')
-curl -s "$BASE/apps/e2e-loop-a/" | grep -q "A-V2-MARKER" && bad "回滚内容" "still v2" || ok "回滚后 v2 标记消失"
-H=$(curl -s "$BASE/api/apps/e2e-loop-a/versions" -H "Authorization: Bearer $T1")
-echo "$H" | python3 -c "
-import sys,json
-vs=json.load(sys.stdin)['versions']
-cur=[v for v in vs if v['is_current']]
-assert len(cur)==1 and cur[0]['semver']=='1.0.0', cur
-assert all(v['semver']!='1.0.0' or v['bundle_path'] for v in vs)
-" && ok "回滚 current=v1.0.0 且 bundle 保留" || bad "回滚历史" "$H"
-printf '<!doctype html><html><body>A-V3-MARKER</body></html>' > "$DATA/v3.html"
-mkzip 3.0.0 "E2E应用A" "$DATA/a-v3.zip" "$DATA/v3.html"
-U=$(curl -s -X POST "$BASE/api/apps/e2e-loop-a/versions" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{"semver":"3.0.0"}' | jget "['upload_url']")
-CODE=$(upload_put "$T1" "$U" "$DATA/a-v3.zip")
-[ "$CODE" = "200" ] && curl -s "$BASE/apps/e2e-loop-a/" | grep -q "A-V3-MARKER" && ok "回滚后再发 v3 成功（AC5.4）" || bad "v3" "$CODE"
-curl -s -X POST "$BASE/api/apps/e2e-loop-a/versions/2.0.0/rollback" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{}' >/dev/null
-H=$(curl -s "$BASE/api/apps/e2e-loop-a/versions" -H "Authorization: Bearer $T1")
-echo "$H" | python3 -c "
-import sys,json
-cur=[v for v in json.load(sys.stdin)['versions'] if v['is_current']]
-assert cur[0]['semver']=='2.0.0'
-" && ok "再回滚 v2（历史不丢失）" || bad "再回滚" "$H"
+# ---- 暂存零残留 ----
+N=$(find "$DATA/uploads" -name '*.zip' 2>/dev/null | wc -l)
+[ "$N" = "0" ] && ok "暂存包已消费" || bad "暂存残留" "$N"
 
-# ---- US6：下架 → 列表隐藏/入口 404/数据保留 → 上架恢复 + 审计 ----
-curl -s -X POST "$BASE/api/apps/e2e-loop-a/unpublish" -H "Authorization: Bearer $T1" >/dev/null
+# ---- T026 回滚闭环（US5：v1→v2→回滚 v1，软链切换秒级生效；审计落库由 Go 测试覆盖）----
+mkzip 2.0.0 e2e-loop-a "$DATA/a-v2.zip" "E2E-LOOP-A-V2"
+ID=$(upload_put "$K1" "$DATA/a-v2.zip" e2e-loop-a)
+R=$(mcp "$K1" publish_app "{\"app\":\"e2e-loop-a\",\"upload_id\":\"$ID\"}")
+[ "$(echo "$R" | jget "['data']['version']")" = "2" ] && ok "MCP publish A v2" || bad "publish A v2" "$R"
+curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V2" && ok "静态托管 A v2 生效" || bad "静态 A v2" "missing"
+R=$(mcp "$K1" rollback_app '{"app":"e2e-loop-a","version":1}')
+[ "$(echo "$R" | jget "['data']['current_version']")" = "1" ] && ok "MCP rollback_app A→v1" || bad "rollback A" "$R"
+curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V1" && ok "回滚后静态托管恢复 v1（≤10s）" || bad "静态回滚" "missing"
+CUR=$(curl -s "$BASE/api/apps/e2e-loop-a/versions" -H "Authorization: Bearer $T1" | python3 -c "import sys,json;vs=json.load(sys.stdin)['versions'];print([v['version'] for v in vs if v['is_current']][0])")
+[ "$CUR" = "1" ] && ok "versions is_current=1" || bad "is_current" "$CUR"
+R=$(mcp "$K2" rollback_app '{"app":"e2e-loop-a","version":2}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "FORBIDDEN_APP" && ok "他人回滚拒绝 FORBIDDEN_APP" || bad "他人回滚" "$R"
+R=$(mcp "$K1" rollback_app '{"app":"e2e-loop-a","version":99}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "NOT_FOUND" && ok "不存在版本 NOT_FOUND" || bad "rollback 99" "$R"
+CODE=$(curl -s -o "$DATA/rb.json" -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/rollback" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{"version":2}')
+[ "$CODE" = "200" ] && [ "$(jget "['current_version']" < "$DATA/rb.json")" = "2" ] && ok "REST rollback A→v2" || bad "REST rollback" "$CODE $(cat "$DATA/rb.json")"
+curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V2" && ok "REST 回滚后静态托管 v2" || bad "静态 REST 回滚" "missing"
+N=$(find "$DATA/uploads" -name '*.zip' 2>/dev/null | wc -l)
+[ "$N" = "0" ] && ok "回滚段暂存零残留" || bad "回滚段暂存残留" "$N"
+
+# ---- T027 下架/重新上架 + 审计（US6：数据保留、可见性收紧、审计可查）----
+CODE=$(curl -s -o "$DATA/unpub.json" -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/unpublish" -H "Authorization: Bearer $T1")
+[ "$CODE" = "200" ] && [ "$(jget "['status']" < "$DATA/unpub.json")" = "unpublished" ] && ok "owner 下架 A 200 status=unpublished" || bad "下架 A" "$CODE $(cat "$DATA/unpub.json")"
 L=$(curl -s "$BASE/api/apps" -H "Authorization: Bearer $T2")
-echo "$L" | grep -q "e2e-loop-a" && bad "下架列表" "still visible" || ok "下架后他人列表隐藏"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/apps/e2e-loop-a/")
-[ "$CODE" = "404" ] && ok "下架入口 404" || bad "下架入口" "$CODE"
-ROWS=$(curl -s "$BASE/rest/todos?select=title&title=eq.a1" -H "Authorization: Bearer $DT_A" -H 'Accept-Profile: app_e2e-loop-a')
-[ "$ROWS" = '[{"title":"a1"}]' ] && ok "下架数据保留可读（AC6.3）" || bad "下架数据" "$ROWS"
+echo "$L" | python3 -c "
+import sys,json
+apps=json.load(sys.stdin)['apps']
+assert not any(x['slug']=='e2e-loop-a' for x in apps), apps
+" && ok "下架后他人列表不再展示 A" || bad "下架可见性" "$L"
+L=$(curl -s "$BASE/api/apps?mine=1" -H "Authorization: Bearer $T1")
+echo "$L" | python3 -c "
+import sys,json
+apps=json.load(sys.stdin)['apps']
+assert any(x['slug']=='e2e-loop-a' and x['status']=='unpublished' for x in apps), apps
+" && ok "owner 仍可见已下架 A" || bad "owner 可见性" "$L"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/apps/e2e-loop-a/versions" -H "Authorization: Bearer $T1")
+[ "$CODE" = "200" ] && ok "下架后版本数据保留" || bad "版本保留" "$CODE"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/token" -H "Authorization: Bearer $T2")
-[ "$CODE" = "404" ] && ok "下架非 owner 换 token 404（存在性隐藏）" || bad "下架 token" "$CODE"
-curl -s -X POST "$BASE/api/apps/e2e-loop-a/publish" -H "Authorization: Bearer $T1" >/dev/null
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/apps/e2e-loop-a/")
-[ "$CODE" = "200" ] && ok "上架恢复" || bad "上架" "$CODE"
+[ "$CODE" = "404" ] && ok "下架后非 owner 换发数据 token 404（门禁收紧）" || bad "下架 token 门禁" "$CODE"
+CODE=$(curl -s -o "$DATA/repub.json" -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/publish" -H "Authorization: Bearer $T1")
+[ "$CODE" = "200" ] && [ "$(jget "['status']" < "$DATA/repub.json")" = "published" ] && ok "重新上架 A 200 status=published" || bad "上架 A" "$CODE $(cat "$DATA/repub.json")"
+L=$(curl -s "$BASE/api/apps" -H "Authorization: Bearer $T2")
+echo "$L" | python3 -c "
+import sys,json
+apps=json.load(sys.stdin)['apps']
+assert any(x['slug']=='e2e-loop-a' for x in apps), apps
+" && ok "重新上架后他人列表恢复 A" || bad "上架可见性" "$L"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/audit" -H "Authorization: Bearer $T1")
+[ "$CODE" = "403" ] && ok "member 查审计 403" || bad "审计 member" "$CODE"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/audit")
+[ "$CODE" = "401" ] && ok "匿名查审计 401" || bad "审计匿名" "$CODE"
 A=$(curl -s "$BASE/api/audit?action=app.unpublish&actor=e2edev1" -H "Authorization: Bearer $TA")
 echo "$A" | python3 -c "
 import sys,json
 d=json.load(sys.stdin)
 assert d['total']==1, d
 r=d['items'][0]
-assert r['actor_name']=='e2edev1' and r['object_id']=='e2e-loop-a', r
-" && ok "admin 审计 action+actor 过滤：下架记录恰 1 条且操作人已解析" || bad "审计" "$A"
+assert r['action']=='app.unpublish' and r['actor_name']=='e2edev1' and r['result']=='ok' and r['object_id']=='e2e-loop-a', r
+" && ok "admin 审计 action+actor 过滤：下架记录恰 1 条且操作人已解析" || bad "审计过滤" "$A"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/audit?page=0" -H "Authorization: Bearer $TA")
-[ "$CODE" = "400" ] && ok "审计 page=0 返回 400" || bad "审计分页" "$CODE"
+[ "$CODE" = "400" ] && ok "审计 page=0 返回 400" || bad "审计 page=0" "$CODE"
 
-# ---- T028：get_logs + health 水位 ----
-R=$(mcp "$K1" get_logs '{"app":"e2e-loop-a","kind":"publish","limit":50}')
+# ---- T028 get_logs + 磁盘水位（debug：本人发布日志可查、门禁、health 水位）----
+R=$(mcp "$K1" get_logs '{"app":"e2e-loop-a","kind":"publish"}')
 echo "$R" | python3 -c "
 import sys,json
 d=json.load(sys.stdin)
 assert not d['isError'], d
-logs=d['data']['logs']
-assert any(l['action']=='publish' and l['semver']=='1.0.0' for l in logs), logs
-assert any(l['action']=='rollback' for l in logs), logs
-assert all({'ts','actor_name','action','semver','result','message'}<=set(l) for l in logs), logs
+es=d['data']['entries']
+acts={e['event'] for e in es}
+assert 'app.publish' in acts and 'app.rollback' in acts, acts
+assert all(e['detail']['app']=='e2e-loop-a' for e in es), es
+assert all(set(e)>= {'ts','level','event','detail'} for e in es), es
 " && ok "get_logs publish：A 发布+回滚日志可查且结构符合契约" || bad "get_logs publish" "$R"
-R=$(mcp "$K2" get_logs '{"app":"e2e-loop-a","kind":"publish"}')
-echo "$R" | grep -q FORBIDDEN_APP && ok "get_logs 他人应用 FORBIDDEN_APP" || bad "get_logs 隔离" "$R"
+R=$(mcp "$K1" get_logs '{"app":"e2e-loop-b","kind":"publish"}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "FORBIDDEN_APP" && ok "get_logs 他人应用 FORBIDDEN_APP" || bad "get_logs 门禁" "$R"
 R=$(mcp "$K1" get_logs '{"kind":"server"}')
-echo "$R" | grep -q FORBIDDEN_APP && ok "get_logs server 仅 admin（member 拒绝）" || bad "get_logs server 权限" "$R"
-R=$(mcp "$K1" get_logs '{"app":"e2e-loop-a","kind":"bogus"}')
-echo "$R" | grep -q VALIDATION && ok "get_logs 非法 kind VALIDATION" || bad "get_logs kind" "$R"
-HZ=$(curl -s "$BASE/healthz")
-echo "$HZ" | python3 -c "
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "FORBIDDEN" && ok "get_logs server 仅 admin（member 拒绝）" || bad "get_logs server 门禁" "$R"
+R=$(mcp "$K1" get_logs '{"kind":"bogus"}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "VALIDATION" && ok "get_logs 非法 kind VALIDATION" || bad "get_logs kind" "$R"
+curl -s "$BASE/api/health" | python3 -c "
 import sys,json
 d=json.load(sys.stdin)
-assert isinstance(d['disk_usage_pct'],(int,float)) and 0<=d['disk_usage_pct']<=100, d
-" && ok "health 含 disk_usage_pct 水位" || bad "health 水位" "$HZ"
+assert d['status']=='ok', d
+p=d['disk_usage_pct']
+assert 0<=p<100, d
+" && ok "health 含 disk_usage_pct 水位" || bad "health 水位" "$(curl -s "$BASE/api/health")"
 
 # ---- 002 M2 数据管理（US1 浏览 + US2 单条删除；T004/T006）----
 L=$(curl -s "$BASE/api/data/apps" -H "Authorization: Bearer $T1")
@@ -343,16 +374,12 @@ L=$(curl -s "$BASE/api/data/e2e-loop-a/tables" -H "Authorization: Bearer $T1")
 [ "$(echo "$L" | jget "['items'][0]['rows']")" = "1" ] && ok "M2 删除后计数回 1" || bad "M2 删除后计数" "$L"
 
 # ---- 优雅退出 ----
-kill -TERM "$APP_PID"
-wait "$APP_PID" 2>/dev/null
-RC=$?
-APP_PID=""
-[ "$RC" = "0" ] && ok "SIGTERM 优雅退出 exit 0" || bad "优雅退出" "rc=$RC"
+kill -TERM "$ADK_PID"
+wait "$ADK_PID"; RC=$?
+ADK_PID=""
+[ "$RC" = "0" ] && ok "SIGTERM 优雅退出 exit 0" || bad "优雅退出" "exit $RC"
 
 echo "=============================="
 echo "[e2e] PASS=$PASS FAIL=$FAIL"
-if [ "$FAIL" = "0" ]; then
-  echo "[e2e] 完整闭环通过（US4：两应用各自录数互不可见；US5：回滚秒级生效；US6：下架数据保留+审计可查；T028：日志可查+水位可见）"
-else
-  echo "[e2e] 存在失败断言"; exit 1
-fi
+[ "$FAIL" = "0" ] || exit 1
+echo "[e2e] 完整闭环通过（US4：两应用各自录数互不可见；US5：回滚秒级生效；US6：下架数据保留+审计可查；T028：日志可查+水位可见）"
