@@ -79,6 +79,42 @@ export interface AuditPage {
   total: number
 }
 
+// ---- 002 数据管理（契约 002-data-browser/contracts/data-api.md）----
+
+export interface DataApp {
+  slug: string
+  display_name: string
+  status: "draft" | "published" | "unpublished"
+  owner_name: string
+}
+
+export interface DataTable {
+  table: string
+  rows: number
+}
+
+export interface DataColumn {
+  name: string
+  type: string
+  nullable: boolean
+  default: string | null
+  unique: boolean
+}
+
+export interface RecordPage {
+  rows: Record<string, unknown>[]
+  total: number
+  limit: number
+  offset: number
+}
+
+/** 单列过滤：三参数同缺同现；like 仅 text 列（包含匹配）。 */
+export interface RecordFilter {
+  col: string
+  op: "eq" | "like"
+  value: string
+}
+
 /** 统一错误：后端 {"error":{code,message}}。 */
 export class ApiError extends Error {
   constructor(
@@ -221,4 +257,31 @@ export const api = {
     a.click()
     URL.revokeObjectURL(url)
   },
+  /** 002 可管理应用清单：owner 本人全部（含 draft/unpublished）、admin 全量。 */
+  listDataApps: () => request<{ items: DataApp[] }>("GET", "/api/data/apps"),
+  /** 002 表清单 + 实时记录数（owner/admin）。 */
+  listDataTables: (slug: string) => request<{ items: DataTable[] }>("GET", `/api/data/${slug}/tables`),
+  /** 002 列结构（与 MCP describe_table 同源）。 */
+  getTableSchema: (slug: string, table: string) =>
+    request<{ columns: DataColumn[] }>("GET", `/api/data/${slug}/tables/${table}/schema`),
+  /** 002 分页浏览：固定 id.desc；limit 枚举 20/50/100；过滤与分页可组合，total 为过滤后总数。 */
+  listRecords: (
+    slug: string,
+    table: string,
+    params: { limit?: 20 | 50 | 100; offset?: number; filter?: RecordFilter } = {},
+  ) => {
+    const q = new URLSearchParams()
+    if (params.limit) q.set("limit", String(params.limit))
+    if (params.offset) q.set("offset", String(params.offset))
+    if (params.filter) {
+      q.set("filter_col", params.filter.col)
+      q.set("filter_op", params.filter.op)
+      q.set("filter_value", params.filter.value)
+    }
+    const qs = q.toString()
+    return request<RecordPage>("GET", `/api/data/${slug}/tables/${table}/records${qs ? `?${qs}` : ""}`)
+  },
+  /** 002 单条删除（owner/admin）：404 message="记录不存在"；成功/失败均落审计 data.delete。 */
+  deleteRecord: (slug: string, table: string, id: number) =>
+    request<{ affected: number }>("DELETE", `/api/data/${slug}/tables/${table}/records/${id}`),
 }
