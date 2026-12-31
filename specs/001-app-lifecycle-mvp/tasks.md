@@ -65,7 +65,7 @@
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
 | T024 ✅ | 门户主页：`web/portal/src/pages/{Home,AppView}.tsx`（应用列表+元信息+搜索、iframe 容器、postMessage token 握手） | T022,T016 | 列表展示已上架应用；点开可用；token 不经 URL 传递 | `cd web/portal && npm run check`；手动走查 |
-| T025 | E2E 脚本：`scripts/e2e.sh`（建号→登录→建应用→建表→上传发布→门户列表→数据 CRUD→跨应用拒绝→回滚） | T024 | 脚本全绿；作为后续每批回归入口 | `make e2e` |
+| T025 ✅ | E2E 脚本：`scripts/e2e.sh`（建号→登录→建应用→建表→上传发布→门户列表→数据 CRUD→跨应用拒绝→回滚〔占位随 T026〕） | T024 | 脚本全绿；作为后续每批回归入口 | `make e2e` |
 
 **Checkpoint US4（Independent Test）**：两个应用各自录数据互不可见；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验。
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -242,3 +242,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端（真实二进制 18092+真实 PG+真实 PostgREST 13000+独立 DATA_DIR=/tmp/adk_b17_data）21/21 ✅**：health→admin 首登改密→建号 b17dev/b17other→登录改密→key→REST create_app 出参 owner_name=b17dev→create_table→列表/详情元信息（草稿无版本）→**草稿 owner 可换发数据 token、非 owner 视同不存在 404（B11 门禁）**→MCP publish v1→详情 status=published current_version=1→**published 全员可换发**→token claim role=app_e2e-home/app_id/1h TTL→**数据 token 经 /rest 反代真实写入 201+读回一致**→匿名 /rest 401→SPA 回退 /view/e2e-home→bundle 含主页/握手协议/错误态→静态托管回归→暂存零残留。登录共 3 次（限速内）。
 - 测试踩坑备忘：①草稿应用非 owner 换发数据 token 返回 **404**（视同不存在，不泄露存在性）而非 403，E2E 断言按此；②jsdom 握手测试中初始 token 推送与 spy 安装存在竞态——异源拒绝用例改用受控 Promise 延迟 token 响应，先断言"未推送"再放行 token，时序确定；③vitest 严格 TS 下 mock fetch 未用的 init 参数须删除（TS6133）。
 - commit：6f19a73（后端：users.go/service.go/handlers.go/service_test.go）、a7d6e22（前端：api.ts/Home.tsx/AppView.tsx/App.tsx/HomeView.test.tsx）
+
+### B18 / T025（2026-12-31）✅ —— US4 Checkpoint 达成
+- 交付：scripts/e2e.sh 由冒烟版升级为**完整业务闭环**（make e2e 入口，31 断言）：构建→tmpe2e 清场→自起 PostgREST（随机空闲端口 13100–13130，生成 conf：authenticator 免密 URI 由 DSN 派生、db-schemas=platform_empty、db-pre-config、jwt-secret 与 appdock 共享）+appdock（独立 mktemp DATA_DIR、APPDOCK_PUBLIC_URL 绝对化）→就绪探测→/mcp 未认证 401→admin 首登改密+建号 e2edev1/e2edev2+登录改密+双 key（登录共 3 次限速内）→双用户各建应用（e2e-loop-a/b）各建同名表 todos→MCP create_upload+PUT+publish_app A v1→静态匿名可达→**dev2 门户列表元信息断言（published A 负责人 dev1/current=1 + 本人 draft B，owner_name）**→MCP 数据 CRUD A（insert×2/query 过滤/update/delete）→**跨应用拒绝：dev2 MCP 查 A 数据 FORBIDDEN_APP；A 数据 token+Accept-Profile B → 403 GRANT 硬隔离**→dev2 换发 published A token 经 /rest 读 A 仅 a1、B token 读 B 仅 b1（**两应用各自录数互不可见**）→匿名 /rest 401→网页 multipart 发布 B 201+channel=web+静态可达→SPA 回退 / /view /publish /versions→bundle 含主页与握手协议→暂存零残留→SIGTERM 优雅退出 exit 0。trap 清理双进程与临时目录。
+- **tmpe2e/truncate.go 入库**：原为本地辅助，scripts/e2e.sh 依赖 `go run ./tmpe2e` 清场（TRUNCATE users/audit_logs/upload_sessions + DROP 全部 app_% schema/role，标识符加引号），随本任务提交保证脚本可复现。
+- **回滚断言占位**：T025 行原列"回滚"，但 rollback 实现属 T026（B19）；脚本文末留占位注释，T026 补入 v1→v2→rollback v1 ≤10s 断言（时序依赖，非遗漏）。
+- 验证：`make e2e` ✅ **31/31**；`go vet ./...` ✅；全量 Go 回归（-p 1）11 包 ✅（本批无 Go 代码变更，cached）。
+- **US4 Checkpoint（Independent Test）达成**：两个应用各自录数据互不可见（MCP 工具层 FORBIDDEN_APP + 数据 token GRANT 层 403 双重实证）；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验（SC-001 OpenCode 真机部分 T009 豁免，以脚本 MCP 客户端模拟）。
+- 测试踩坑备忘：①PostgREST 根路径匿名返回 **401 PGRST302**（未配 db-anon-role 的预期安全行为），就绪探测须接受任意非 000 响应码而非 curl -f；②就绪探测须带重试循环（PostgREST schema cache 加载约 1s，单次探测竞态）；③建模类型白名单为 **bool**（非 boolean），脚本笔误曾致建表失败连锁 10 项 FAIL——单点根因修复后全绿。
+- commit：acb510e（scripts/e2e.sh + tmpe2e/truncate.go）
