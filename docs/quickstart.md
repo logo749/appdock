@@ -54,7 +54,7 @@ bash deploy/install.sh            # 完整安装
 
 1. 浏览器打开门户，用安装输出中的 `admin / adk-…` 登录（首登强制改密，新密 ≥10 字符）。
 2. 「用户管理」为每位开发者建号（member），下发初始密码。
-3. 「审计日志」可查登录/建模/发布/回滚/下架等 18 类操作。
+3. 「审计日志」可查登录/建模/发布/回滚/下架/数据删除等 19 类操作。
 
 ## 4. 开发者：本地 OpenCode Agent 开发应用
 
@@ -75,5 +75,6 @@ curl -s http://127.0.0.1:8080/api/health  # {"status":"ok","disk_usage_pct":…,
 
 - **版本回滚**：门户「版本历史」或 MCP `rollback_app`（≤10s 生效）；每应用保留最近 10 版，current/最新版永不 GC。
 - **下架**：门户「版本历史」下架按钮——门户隐藏、数据保留、可重新上架。
+- **数据管理**（M2）：门户「数据管理」页可浏览本人应用（admin 全部）的数据表——表清单含实时记录数、列结构、分页（20/50/100）与单列过滤（文本包含/其余精确），并可按主键两步确认删除单条记录；删除记入审计 `data.delete`，浏览不记审计。入口仅应用负责人或 admin 可见。
 - **备份**：zonky 精简包无 pg_dump。停服后文件级备份：`systemctl stop appdock appdock-postgrest appdock-postgresql`，打包 `/opt/appdock/data/`（PGDATA+应用产物）与 `/opt/appdock/etc/`（密钥），再起服。
 - **升级**：开发机重新 `make build`，替换 `/opt/appdock/bin/appdock` 后 `systemctl restart appdock`（迁移自动幂等执行；应用产物与数据不受影响）。
