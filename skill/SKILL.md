@@ -31,6 +31,7 @@
    4. `publish_app {app, upload_id}` → 平台执行全部校验后原子落位，返回 `{version, url:"/apps/<slug>/"}`。
    - **app.json 必须在 zip 根**：`{name, displayName, version(semver), entry, description?, icon?, tables[]}`；`tables` 声明必须 ⊆ 本应用已建表。模板构建会自动把 app.json 拷入 dist。
 7. **版本操作**：`list_versions {app}`；`rollback_app {app, version}`（≤10s 生效）。
+8. **排障**：`get_logs {kind:"publish", app?, limit?}` 查本人应用发布/校验/回滚/下架日志（新→旧，默认 50 条 ≤200）；发布失败先看这里。`kind:"server"` 为平台运行日志，仅 admin。发布出参若带 `disk_warning` 说明平台磁盘水位超阈值，应用已发布成功但应提醒管理员清理。
 
 ## 数据工具（MCP 内直接 CRUD）
 

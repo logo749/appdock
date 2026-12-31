@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# AppDock E2E 完整闭环（T025 US4 + T026 US5 回滚 + T027 US6 下架/审计）。
+# AppDock E2E 完整闭环（T025 US4 + T026 US5 回滚 + T027 US6 下架/审计 + T028 日志/水位）。
 # 流程：构建→清场→起 PostgREST+appdock→建号登录→双用户双应用→建表→MCP 上传发布→
 #       门户列表元信息→静态托管→MCP 数据 CRUD→数据 token /rest CRUD→跨应用拒绝→
 #       网页通道发布→SPA/bundle→回滚闭环（MCP+REST，v1→v2→v1→v2）→
-#       下架/重新上架+审计查询→优雅退出。
+#       下架/重新上架+审计查询→get_logs/磁盘水位→优雅退出。
 # 前置：开发机 PG 在跑（APPDOCK_TEST_DSN）、offline/postgrest 物料、Go、python3、curl。
 # 注意：登录限速 5 次/分钟/IP，本脚本登录 3 次；连续两次运行请间隔 ≥1 分钟。
 set -u
@@ -279,6 +279,32 @@ assert r['action']=='app.unpublish' and r['actor_name']=='e2edev1' and r['result
 CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/audit?page=0" -H "Authorization: Bearer $TA")
 [ "$CODE" = "400" ] && ok "审计 page=0 返回 400" || bad "审计 page=0" "$CODE"
 
+# ---- T028 get_logs + 磁盘水位（debug：本人发布日志可查、门禁、health 水位）----
+R=$(mcp "$K1" get_logs '{"app":"e2e-loop-a","kind":"publish"}')
+echo "$R" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+assert not d['isError'], d
+es=d['data']['entries']
+acts={e['event'] for e in es}
+assert 'app.publish' in acts and 'app.rollback' in acts, acts
+assert all(e['detail']['app']=='e2e-loop-a' for e in es), es
+assert all(set(e)>= {'ts','level','event','detail'} for e in es), es
+" && ok "get_logs publish：A 发布+回滚日志可查且结构符合契约" || bad "get_logs publish" "$R"
+R=$(mcp "$K1" get_logs '{"app":"e2e-loop-b","kind":"publish"}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "FORBIDDEN_APP" && ok "get_logs 他人应用 FORBIDDEN_APP" || bad "get_logs 门禁" "$R"
+R=$(mcp "$K1" get_logs '{"kind":"server"}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "FORBIDDEN" && ok "get_logs server 仅 admin（member 拒绝）" || bad "get_logs server 门禁" "$R"
+R=$(mcp "$K1" get_logs '{"kind":"bogus"}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "VALIDATION" && ok "get_logs 非法 kind VALIDATION" || bad "get_logs kind" "$R"
+curl -s "$BASE/api/health" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+assert d['status']=='ok', d
+p=d['disk_usage_pct']
+assert 0<=p<100, d
+" && ok "health 含 disk_usage_pct 水位" || bad "health 水位" "$(curl -s "$BASE/api/health")"
+
 # ---- 优雅退出 ----
 kill -TERM "$ADK_PID"
 wait "$ADK_PID"; RC=$?
@@ -288,4 +314,4 @@ ADK_PID=""
 echo "=============================="
 echo "[e2e] PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = "0" ] || exit 1
-echo "[e2e] 完整闭环通过（US4：两应用各自录数互不可见；US5：回滚秒级生效；US6：下架数据保留+审计可查）"
+echo "[e2e] 完整闭环通过（US4：两应用各自录数互不可见；US5：回滚秒级生效；US6：下架数据保留+审计可查；T028：日志可查+水位可见）"
