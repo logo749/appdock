@@ -1,24 +1,9 @@
-import { Boxes } from "lucide-react"
-import { Link } from "react-router-dom"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
-// 占位主页：应用卡片列表在 T024 接入真实数据。
+// 占位主页：应用卡片列表在 T024 接入真实数据（页头/导航由 App Layout 提供）。
 export default function Home() {
   return (
     <div className="mx-auto max-w-5xl p-8">
-      <header className="mb-8 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Boxes className="size-8" />
-          <div>
-            <h1 className="text-2xl font-semibold">AppDock 应用码头</h1>
-            <p className="text-muted-foreground text-sm">公司内部应用平台</p>
-          </div>
-        </div>
-        <Button asChild variant="outline">
-          <Link to="/login">登录</Link>
-        </Button>
-      </header>
       <Card>
         <CardHeader>
           <CardTitle>应用列表</CardTitle>
