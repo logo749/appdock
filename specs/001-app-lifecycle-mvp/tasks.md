@@ -44,7 +44,7 @@
 | T015 ✅ | MCP schema+data 工具：`mcpserver/{tools_schema.go,tools_data.go}`（create_table/add_column/list_tables/describe_table；query/insert/update/delete 经内部 PostgREST 通道，参数契约见 contracts/mcp-tools.md） | T014 | 8 工具集成测试通过；update/delete 强制非空 filter；limit 上限生效 | `go test ./internal/mcpserver -run TestSchemaTools\|TestDataTools -v` |
 | T016 ✅ | 数据 token 换发与隔离：`internal/datatoken/token.go`、router 集成（会话→app token→/rest→PostgREST） | T014,T007 | 跨应用访问 100% 拒绝（SC-003）；token 过期拒绝 | `APPDOCK_TEST_DSN=... go test ./internal/datatoken ./internal/web -run TestIsolation -v` |
 | T017 ✅ | 接入包与凭据：`internal/auth/apikey.go`、skillpack handler（zip：SKILL+conventions+模板+含 key 的 mcp-config）、`web/portal/src/pages/Keys.tsx`、`skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}` | T013 | zip 内容完整；key 吊销后 MCP 调用被拒（US2 场景 5）；一人一 key | `go test ./internal/auth -run TestSkillpack\|TestAPIKey -v` |
-| T018 | 模板 SDK：`template/app/src/lib/platform.ts`（postMessage 取 token、数据 CRUD 封装、Accept-Profile）、示例 CRUD 页、本地 dev CORS 联调 | T016,T003 | 本地 `npm run dev` 预览可对本应用数据增删改查（US2 场景 4） | `cd template/app && npm run check`；手动预览联调 |
+| T018 ✅ | 模板 SDK：`template/app/src/lib/platform.ts`（postMessage 取 token、数据 CRUD 封装、Accept-Profile）、示例 CRUD 页、本地 dev CORS 联调 | T016,T003 | 本地 `npm run dev` 预览可对本应用数据增删改查（US2 场景 4） | `cd template/app && npm run check`；手动预览联调 |
 
 **Checkpoint US2（Independent Test）**：全新账号下载接入包 → Agent（脚本客户端模拟，T009 豁免）连接 → 建应用建表 → 基于模板生成页面 → 本地预览 CRUD。对应 US2 全场景、SC-001（前半程）。
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -198,3 +198,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端（真实二进制 18092+真实 PG，curl+unzip）15/15 ✅**：admin 首登改密→建号 e2edev→登录改密→签发 key1→key1 MCP create_app（b12-app 归属 e2edev）→GET /api/apps 含本人 draft→skillpack 200 zip 完整→包内新 key≠key1 且 URL 渲染→旧 key 401→新 key tools/list 200→一人一有效 key→吊销即时 401→未认证 MCP 401；审计核对 key.create×2（手工+轮换）/key.revoke×1/skillpack.download×1/app.create×1。
 - 测试踩坑备忘：①"我的应用"无独立 /api/apps/mine REST 路由（GET /api/apps 已含本人 draft），E2E 断言用后者；②JSX 路由插入须保持 element={...} 闭合（tsc 即报 TS1109）。
 - commit：834f40a（Skill源+embed+key存储/鉴权核心）、0190986（handlers+审计+main接线+模板vite）、7b5ea8c（集成测试）、a6da9de（门户前端）
+
+### B13 / T018（2026-12-31）✅ —— US2 Checkpoint 达成
+- 交付：template/app/src/lib/platform.ts 完整版 SDK——**修正骨架缺陷：Accept/Content-Profile 由裸 slug 改为 app_<slug>**（与 PostgREST schema 名一致，骨架版直连必 404）；结构化 Filter（eq/neq/gt/gte/lt/lte/like/in/is，与 MCP data 组同语义）→ buildQuery 渲染 PostgREST 水平过滤（列名正则拒注入、值 URL 编码、in 数组引号转义、is 仅 null/true/false）；from(table).select/insert/update/delete 全 CRUD（update/delete 客户端强制非空 filter，与平台同约束；表名正则校验）；PlatformError 统一解析 PostgREST {code,message}；initPlatform 支持门户重复推送刷新 token + getSession/resetPlatform；fetchDevToken（门户 JWT 经 /api 代理换发数据 token）。
+- 示例页：App.tsx 改为 todos CRUD 演示（列表/添加/勾选完成/删除/错误提示；dev 模式 localStorage 键 appdock_dev_token 放门户 JWT 自动换发；生产走 iframe postMessage）；app.json tables=["todos"]、version 0.2.0；vite.config.ts 代理目标支持 APPDOCK_PLATFORM_URL env 覆盖（与 conventions 文档对齐）。
+- 验证：模板 `npm run check` ✅（tsc + vitest 14/14〔SDK 10：filter 渲染/编码/in/is/非法列名与值形态/未初始化/Profile 头/204/错误解析/Prefer/空 filter 拒绝/iframe 握手与刷新/dev 换发；页面 4：dev 渲染/添加/PATCH+DELETE/错误 message〕+ build）；全量 Go 回归（-p 1）10 包 ✅（embed 模板更新后重建二进制）；vet/gofmt ✅。
+- **端到端（真实二进制 18092+真实 PostgREST 13000+真实 vite dev 5174）17/17 ✅**：admin 首登改密→建号全新账号 e2edev→登录改密→下载接入包（含 T018 新 SDK 与 key）→key MCP create_app demo-app→create_table todos（title text/done bool default false）→REST 换发数据 token→vite dev 就绪（base=/apps/demo-app/）→经 vite 代理 POST 201 落库/GET done=eq.false 过滤/PATCH done=true/DELETE 返回删除行/删后表空/匿名 401→CORS 预检放行 Origin 5174（APPDOCK_CORS_ORIGINS）。
+- **US2 Checkpoint（Independent Test）达成**：全新账号下载接入包→Agent（脚本 MCP 客户端模拟，T009 豁免）连接→建应用建表→基于模板页面→本地预览 CRUD 全链路打通。对应 US2 全场景、SC-001 前半程。
+- 测试踩坑备忘：①模板 vite base=/apps/<slug>/，根路径 / 返回 302，就绪探测须打 base 路径；②骨架版 SDK Profile 头缺 app_ 前缀属隐性缺陷，单测断言随修正更新。
+- commit：3c8020d（SDK+10用例）、fc16cc5（示例页+4用例+app.json+vite env）
