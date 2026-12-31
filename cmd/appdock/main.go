@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/logo749/appdock/internal/audit"
 	"github.com/logo749/appdock/internal/auth"
 	"github.com/logo749/appdock/internal/config"
 	"github.com/logo749/appdock/internal/mcpserver"
+	"github.com/logo749/appdock/internal/store"
 	"github.com/logo749/appdock/internal/web"
 )
 
@@ -41,10 +43,54 @@ func main() {
 		slog.Warn("APPDOCK_JWT_SECRET 未配置：受保护接口不可用（仅限冒烟/开发）")
 	}
 
+	// 存储层（T010 接线）：配置了数据库则启用账号/审计；未配置仅限冒烟。
+	var st *store.Store
+	if cfg.DatabaseURL != "" {
+		st, err = store.Open(context.Background(), cfg.DatabaseURL)
+		if err != nil {
+			slog.Error("数据库连接失败", "error", err)
+			os.Exit(1)
+		}
+		defer st.Close()
+		if err := st.Migrate(context.Background()); err != nil {
+			slog.Error("数据库迁移失败", "error", err)
+			os.Exit(1)
+		}
+		// 初始管理员：仅用户表为空时创建 admin（首登强制改密）；密码由 install.sh 生成传入。
+		if pw := os.Getenv("APPDOCK_INITIAL_ADMIN_PASSWORD"); pw != "" {
+			if len(pw) < auth.MinPasswordLen {
+				slog.Error("APPDOCK_INITIAL_ADMIN_PASSWORD 至少 10 字符")
+				os.Exit(1)
+			}
+			hash, err := auth.HashPassword(pw)
+			if err != nil {
+				slog.Error("初始管理员密码处理失败", "error", err)
+				os.Exit(1)
+			}
+			created, err := st.EnsureInitialAdmin(context.Background(), hash)
+			if err != nil {
+				slog.Error("初始管理员创建失败", "error", err)
+				os.Exit(1)
+			}
+			if created {
+				slog.Info("初始管理员 admin 已创建（首次登录须改密）")
+			}
+		}
+	} else {
+		slog.Warn("APPDOCK_DATABASE_URL 未配置：账号/审计不可用（仅限冒烟/开发）")
+	}
+
 	// MCP：API Key 存储鉴权在 T017 接入；此前 /mcp 鉴权返回 503。
 	mcpHandler := mcpserver.New(nil, version).Handler()
 
-	router := web.NewRouter(web.Deps{Config: cfg, Issuer: issuer, Version: version, MCP: mcpHandler})
+	deps := web.Deps{Config: cfg, Issuer: issuer, Version: version, MCP: mcpHandler}
+	if st != nil {
+		deps.Users = st
+	}
+	router := web.NewRouter(deps)
+	if st != nil {
+		auth.NewHandlers(st, issuer, audit.NewRecorder(st)).Register(router)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,

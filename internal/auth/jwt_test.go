@@ -27,7 +27,7 @@ func TestShortSecretRejected(t *testing.T) {
 
 func TestPortalRoundTrip(t *testing.T) {
 	ti := testIssuer(t)
-	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	now := time.Now() // 相对时间：固定日期会随日历翻页导致 token 自然过期（B7 修复）
 	tok, err := ti.IssuePortal(42, now)
 	if err != nil {
 		t.Fatal(err)

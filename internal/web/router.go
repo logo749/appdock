@@ -28,24 +28,11 @@ type Deps struct {
 	Version string
 }
 
-type ctxKey int
-
-const (
-	ctxUserID ctxKey = iota
-	ctxRole
-)
-
-// UserIDFrom 取鉴权中间件注入的用户 ID。
-func UserIDFrom(ctx context.Context) (int64, bool) {
-	v, ok := ctx.Value(ctxUserID).(int64)
-	return v, ok
-}
+// UserIDFrom 取鉴权中间件注入的用户 ID（实现位于 auth，供 handlers 共用）。
+func UserIDFrom(ctx context.Context) (int64, bool) { return auth.UserIDFrom(ctx) }
 
 // RoleFrom 取鉴权中间件注入的角色。
-func RoleFrom(ctx context.Context) string {
-	v, _ := ctx.Value(ctxRole).(string)
-	return v
-}
+func RoleFrom(ctx context.Context) string { return auth.RoleFrom(ctx) }
 
 // WriteError 统一错误格式：{"error":{"code","message"}}。
 func WriteError(w http.ResponseWriter, status int, code, message string) {
@@ -139,8 +126,7 @@ func (rt *Router) RequireAuth(next http.Handler) http.Handler {
 				return
 			}
 		}
-		ctx := context.WithValue(r.Context(), ctxUserID, uid)
-		ctx = context.WithValue(ctx, ctxRole, claims.Role)
+		ctx := auth.WithUser(r.Context(), uid, claims.Role)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
