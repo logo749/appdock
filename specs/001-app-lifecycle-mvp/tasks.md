@@ -4,6 +4,7 @@
 **约定**：[P]=可与同组任务并行；[USn]=溯源用户故事；每批执行 1–2 个任务，跑验证命令后汇报申请下一批；✅=已完成并验证；⊘=用户豁免。
 **测试环境**：集成测试需开发机 PostgreSQL（zonky PG 17.12 便携实例，端口 5434，`APPDOCK_TEST_DSN=postgres://appdock_admin@127.0.0.1:5434/postgres?sslmode=disable`；未设置时集成用例 skip，Checkpoint 必须实跑）。注意：VM 会话间后台进程可能被回收，跑集成测试前先 `offline/pg17/bin/pg_ctl -D .pgtest/data -o "-p 5434 -h 127.0.0.1 -k /tmp" -l .pgtest/log start`。
 **用户指示（2026-12-30）**：每个 task 完成后做端到端验证；OpenCode 相关验证（T009）豁免。
+**用户指示（2026-12-31）**：“推进，不用问我了”——授权连续执行剩余批次（B9–B22），不再逐批申请确认；每批仍须验证+推送+回写。
 
 ## Phase 0: Setup
 
@@ -38,7 +39,7 @@
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T013 | 应用注册：`internal/apps/service.go`（slug 校验/唯一/归属）、REST handlers、`mcpserver/tools_app.go`（create_app/list_my_apps） | T008,T010 | 重名 409；非本人应用操作 403；REST 与 MCP 行为一致 | `go test ./internal/apps ./internal/mcpserver -run TestApp -v` |
+| T013 ✅ | 应用注册：`internal/apps/service.go`（slug 校验/唯一/归属）、REST handlers、`mcpserver/tools_app.go`（create_app/list_my_apps） | T008,T010 | 重名 409；非本人应用操作 403；REST 与 MCP 行为一致 | `go test ./internal/apps ./internal/mcpserver -run TestApp -v` |
 | T014 | 建模引擎：`internal/modeling/{provision.go,ddl.go}`（schema+角色+默认权限供给；create_table/add_column 类型白名单；app_tables 元数据；NOTIFY reload） | T013 | 真 PG：建表成功、app 角色仅能访问本 schema、跨 schema 拒绝；DDL 注入用例被拒 | `APPDOCK_TEST_DSN=... go test ./internal/modeling -v` |
 | T015 | MCP schema+data 工具：`mcpserver/{tools_schema.go,tools_data.go}`（create_table/add_column/list_tables/describe_table；query/insert/update/delete 经内部 PostgREST 通道，参数契约见 contracts/mcp-tools.md） | T014 | 8 工具集成测试通过；update/delete 强制非空 filter；limit 上限生效 | `go test ./internal/mcpserver -run TestSchemaTools\|TestDataTools -v` |
 | T016 | 数据 token 换发与隔离：`internal/datatoken/token.go`、router 集成（会话→app token→/rest→PostgREST） | T014,T007 | 跨应用访问 100% 拒绝（SC-003）；token 过期拒绝 | `APPDOCK_TEST_DSN=... go test ./internal/datatoken ./internal/web -run TestIsolation -v` |
@@ -105,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -154,7 +155,6 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - 验证：`go test ./internal/auth -run TestUS1 -v` ✅ 6/6（建号即登录/改密门禁+豁免/未认证 401 统一格式/用户名+IP 双维限速 429/禁用即时+启用恢复+重置强制改密/审计全链路）；`go test ./internal/audit -v` ✅ 2/2（Recorder 容错+真实 PG 往返过滤分页）；全量回归 7 包 44 用例 ✅；`make e2e` ✅。
 - **端到端（真实二进制+真实 PG，curl）**：初始管理员自动创建→首登 must_change=true→未改密访问 /api/users 403 PASSWORD_CHANGE_REQUIRED→改密→建号 carol 201→carol 登录改密 me 200→未认证 401 统一格式→禁用后已签 token 即时 401→错密 3 次 401 后第 4 次 429；DB 审计核对：login ok×2/denied×3、change_password×2、user.create×1、user.disable×1；SIGTERM 优雅退出 ✅。**US1 后端 Checkpoint 达成**（门户页面部分待 T012）。
 - commit：50cb6d7
-
 ### B8 / T012（2026-12-31）✅ —— US1 Checkpoint 达成
 - 交付：web/portal/src/lib/api.ts（localStorage 会话、ApiError 统一解析、401 清会话+整页跳登录；login/change-password 的业务 401 豁免全局跳转，会话过期由 me 查询兜底）；pages/Login.tsx（真实登录，首登强制改密→/change-password）；pages/ChangePassword.tsx（新密≥10+确认一致）；pages/Users.tsx（admin：建号表单 Zod 校验与后端一致、用户表格、重置密码、禁用/启用，禁用自己按钮置灰）；App.tsx（RequireSession 守卫：无 token/me 失败→登录页，must_change→仅 /change-password，与后端门禁一致；Layout 页头导航 admin 见用户管理；退出清会话）。Home.tsx 移除重复页头（由 Layout 提供）。
 - **测试修复**：Makefile test 改 `go test -p 1`——auth 与 audit 集成测试共享同一测试 PG，跨包并行互相 TRUNCATE 清场导致偶发失败（B8 全量回归时暴露，单包重跑即绿，属测试隔离问题非代码回归）。
@@ -162,3 +162,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端（真实二进制+真实 PG）**：门户 index.html 引用新 hash bundle，产物内含"用户管理/修改初始密码/appdock_token"；/users、/change-password SPA 回退 200；US1 全流程复走：首登 must_change=true→改密门禁 403→改密→建号 dave 201→dave 登录改密 me 200→未认证 401→member 访问用户管理 403；审计核对 admin_denied×1/change_password×2/login ok×2/user.create×1；优雅退出 ✅。
 - **US1 Checkpoint（Independent Test）达成**：管理员建号→新用户登录→未登录访问被拒（前端引导+后端 401）→连续错密限速（B7 已验）。浏览器交互以组件交互测试覆盖（fireEvent 登录全流程），建议用户环境最终走查。
 - commit：cb66f22
+
+### B9 / T013（2026-12-31）✅
+- 交付：internal/apps/service.go（Service：slug 正则/展示名 1–40/描述≤200 校验、CONFLICT/NOT_FOUND/FORBIDDEN_APP/VALIDATION 业务错误类型、Get 可见性〔published 全员；draft/unpublished 仅创建者与 admin，他人视同不存在〕、ListVisible、ListMine、RequireManage 管理门禁〔越权落 auth.admin_denied 审计〕、IsAdmin 按 DB 角色）；internal/apps/handlers.go（POST/GET /api/apps、GET /api/apps/{slug}，与 MCP 同 Service，出参含 rest_base/profile）；internal/store/apps.go（CreateApp/AppBySlug/ListVisibleApps/ListMyApps 含 tables_count）；internal/mcpserver/tools_app.go（RegisterAppTools：create_app/list_my_apps + WithUser 导出）；audit 补 ActionAppCreate；main.go 接线 appSvc（REST+MCP 双通道）。
+- **契约偏差记录（MCP 错误载体）**：go-sdk v1.9.1 将工具 handler 返回的 error 转为 CallToolResult.IsError=true + 错误文本进 Content（非 JSON-RPC error.data.code）。实现以 apps.Error.Error() 输出统一 JSON {"error":{code,message}} 作为错误文本，Agent 可直接解析 code/message；语义与契约一致，载体为工具结果而非协议层错误。
+- **实现注记**：①create_app 的 schema+角色供给副作用按 plan 留待 T014 建模引擎挂接（本任务仅注册元数据）；②进程内 MCP 传输不逐调用透传客户端 ctx，测试身份在 Connect ctx 注入（HTTP 通道由 Handler 按请求注入，行为不受影响）；③store 补 ErrValidation 哨兵（DB CHECK 23514 兜底映射 400）。
+- 验证：`go test ./internal/apps ./internal/mcpserver -run TestApp -v` ✅ 3/3（Service 规则：校验×4/冲突/draft 可见性×4/管理门禁×3/列表可见性×3/published 全员/ListMine/审计计数；REST：401/201 出参/409/400/列表/详情 404；MCP 进程内：tools/list 含 app 组/create_app 出参/CONFLICT 与 VALIDATION IsError 文本/list_my_apps）；全量回归（-p 1）8 包 47 用例 ✅；`go build/vet` ✅。
+- **端到端（真实二进制+真实 PG，curl）**：初始管理员首登改密→POST /api/apps 注册 helpdesk 201（draft/profile=app_helpdesk/rest_base=/rest）→重复 slug 409→非法 slug 400→列表/详情正确→/mcp 无 key 401→审计核对 app.create ok×1/login ok×2 denied×1/change_password×1→SIGTERM 优雅退出 ✅。
+- 杂项：全仓 gofmt 统一补齐文件末尾换行（config/mcpserver/web 等 7 个既有文件，无逻辑变更）。
+- commit：50f3b0a、8e35512、32bbd75（代码）；d9820b7、5c8f909、b8630d5（gofmt）
