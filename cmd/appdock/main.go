@@ -28,7 +28,9 @@ import (
 var version = "dev"
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	// T028：运行日志同时进环形缓冲，供 MCP get_logs kind=server（仅 admin）查询。
+	logRing := mcpserver.NewLogRing(500)
+	logger := slog.New(mcpserver.NewRingHandler(slog.NewJSONHandler(os.Stdout, nil), logRing))
 	slog.SetDefault(logger)
 
 	cfg, err := config.Load()
@@ -93,6 +95,7 @@ func main() {
 	mcpSrv := mcpserver.New(keyAuth, version)
 
 	deps := web.Deps{Config: cfg, Issuer: issuer, Version: version}
+	deps.DiskUsage = func() float64 { return publish.DiskUsagePct(cfg.DataDir) }
 	if st != nil {
 		deps.Users = st
 	}
@@ -108,6 +111,7 @@ func main() {
 		mcpSrv.RegisterAppTools(appSvc)
 		mcpSrv.RegisterSchemaTools(appSvc, eng)
 		mcpSrv.RegisterPublishTools(pubSvc)
+		mcpSrv.RegisterDebugTools(appSvc, st, logRing)
 		if issuer != nil {
 			mcpSrv.RegisterDataTools(appSvc, issuer, cfg.PostgRESTURL)
 		} else {

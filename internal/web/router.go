@@ -4,6 +4,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -21,11 +22,12 @@ type UserLookup interface {
 
 // Deps 为路由装配依赖。
 type Deps struct {
-	Config  *config.Config
-	Issuer  *auth.TokenIssuer // nil 表示未配置 JWT：受保护路由返回 503
-	Users   UserLookup        // nil 时跳过禁用/改密检查（T010 接入前）
-	MCP     http.Handler      // /mcp 处理器（nil 则不挂载）
-	Version string
+	Config    *config.Config
+	Issuer    *auth.TokenIssuer // nil 表示未配置 JWT：受保护路由返回 503
+	Users     UserLookup        // nil 时跳过禁用/改密检查（T010 接入前）
+	MCP       http.Handler      // /mcp 处理器（nil 则不挂载）
+	Version   string
+	DiskUsage func() float64 // T028：数据目录磁盘使用率（0–100，-1 不可测）；nil 时 health 省略字段
 }
 
 // UserIDFrom 取鉴权中间件注入的用户 ID（实现位于 auth，供 handlers 共用）。
@@ -80,11 +82,15 @@ func (rt *Router) PublicAPI(pattern string, h http.HandlerFunc) {
 }
 
 func (rt *Router) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	out := map[string]any{"status": "ok", "version": rt.deps.Version}
+	// T028：磁盘水位（契约 rest-api.md GET /api/health）。不可测时省略字段，不影响存活判定。
+	if rt.deps.DiskUsage != nil {
+		if pct := rt.deps.DiskUsage(); pct >= 0 {
+			out["disk_usage_pct"] = math.Round(pct*10) / 10
+		}
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"status":  "ok",
-		"version": rt.deps.Version,
-	})
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // RequireAuth 校验门户会话 JWT，并即时检查禁用/强制改密位（契约 rest-api.md）。
