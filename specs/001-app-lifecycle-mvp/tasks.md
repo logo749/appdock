@@ -28,8 +28,8 @@
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T010 | 账号 REST：`internal/auth/handlers.go`、`internal/store/users.go`（login/me/change-password、admin 建号/重置/禁用、初始管理员+首登强制改密） | T005–T007 | US1 场景 1/3/4 集成测试通过；禁用即时生效 | `APPDOCK_TEST_DSN=... go test ./internal/auth -run TestUS1 -v` |
-| T011 [P] | 审计：`internal/audit/audit.go`、`internal/store/audit.go`（登录/账号管理动作落 audit_logs） | T005 | 审计写入断言通过；含操作人/时间/对象/结果 | `go test ./internal/audit -v` |
+| T010 ✅ | 账号 REST：`internal/auth/handlers.go`、`internal/store/users.go`（login/me/change-password、admin 建号/重置/禁用、初始管理员+首登强制改密） | T005–T007 | US1 场景 1/3/4 集成测试通过；禁用即时生效 | `APPDOCK_TEST_DSN=... go test ./internal/auth -run TestUS1 -v` |
+| T011 ✅ [P] | 审计：`internal/audit/audit.go`、`internal/store/audit.go`（登录/账号管理动作落 audit_logs） | T005 | 审计写入断言通过；含操作人/时间/对象/结果 | `go test ./internal/audit -v` |
 | T012 | 门户登录与用户管理页：`web/portal/src/pages/{Login,Users}.tsx`、`src/lib/api.ts`（会话存储、401 统一跳登录） | T010 | 页面构建通过；手动走通建号→登录→改密 | `cd web/portal && npm run check` |
 
 **Checkpoint US1（Independent Test）**：管理员建号 → 新用户登录成功 → 未登录访问门户/API/数据接口被拒 → 连续错密被限速。对应 US1 全场景、SC-003（未认证部分）。
@@ -105,7 +105,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -141,6 +141,16 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 ### B5 / T007+T008（2026-12-30）✅
 - T007 交付：internal/web/router.go（Router：API/PublicAPI 注册器、RequireAuth 中间件含禁用/强制改密即时检查与豁免路径、CORS 白名单+预检、/rest 反代剥前缀透传 Authorization/Profile/Prefer/查询串、统一 WriteError）；main.go 重构接入 Router；Deps.MCP 挂载 /mcp。
 - T008 交付：internal/mcpserver/{server.go,tools_docs.go,client_test.go}（官方 go-sdk **v1.9.1**，Stateless streamable HTTP；Bearer adk_<key> → SHA-256 → KeyAuthenticator 接口（T017 接存储）；get_guide 工具返回开发指南摘要；请求上下文注入 userID 供后续工具使用）。
-- 验证：`go test ./internal/web -v` ✅ 8/8（401 统一格式/合法会话/数据 token 拒管管接口/禁用即时/改密门禁+豁免/CORS 正反/反代透传/health+门户）；`go test ./internal/mcpserver -v` ✅ 3/3（进程内握手+tools/list+get_guide、真实 HTTP 无状态会话、无/错 key 401）；全量 `make build/vet/test`（5 包 30 用例）✅；`make e2e` ✅（新增 /mcp 未认证 401 断言）。
+- 验证：`go test ./internal/web -v` ✅ 8/8（401 统一格式/合法会话/数据 token 拒管理接口/禁用即时/改密门禁+豁免/CORS 正反/反代透传/health+门户）；`go test ./internal/mcpserver -v` ✅ 3/3（进程内握手+tools/list+get_guide、真实 HTTP 无状态会话、无/错 key 401）；全量 `make build/vet/test`（5 包 30 用例）✅；`make e2e` ✅（新增 /mcp 未认证 401 断言）。
 - 实现注记：main.go 在 T017 前以 nil KeyAuthenticator 装配 MCP（无 key 请求 401，持 key 请求 503 “认证未就绪”）；T017 接入存储后生效。
 - commit：541aab9
+
+### B7 / T010+T011（2026-12-31）✅
+- T010 交付：internal/store/users.go（账号 CRUD/UserStatus 实现 web.UserLookup/EnsureInitialAdmin 幂等初始管理员）、internal/auth/handlers.go（login 限速→验密→12h 会话、change-password≥10 清位、me、users 列表/建号/重置/禁用/启用均 admin 门禁；越权拒绝落审计）、internal/auth/context.go（鉴权上下文 helpers 移入 auth，web.UserIDFrom/RoleFrom 委托复用，解 auth↔web 循环依赖）；main.go 接线 store.Open+Migrate+初始管理员+handlers 注册。
+- T011 交付：internal/audit/audit.go（Entry/动作常量含后续建模发布类/Recorder 容错：写失败仅记日志不阻断业务）、internal/store/audit.go（Write 落库 + ListAudit action/actor 过滤分页，T027 审计页直接用）。
+- **新增 env**：`APPDOCK_INITIAL_ADMIN_PASSWORD`（≥10 字符；仅用户表为空时创建 admin，首登强制改密；install.sh T029 生成传入）。
+- **实现注记**：①安全护栏——禁止禁用当前登录账号（防唯一管理员自锁），400 明示；②登录限速先于验密（防暴力探测），同用户名或 IP 任一桶空即 429，成功登录也计数；③登录失败统一"用户名或密码错误"不泄露账号存在性，禁用账号登录提示"账号已禁用"；④admin 门禁按 DB 角色二次校验（JWT role 仅 portal/member 语义），拒绝落 auth.admin_denied 审计。
+- **测试缺陷修复**：jwt_test.TestPortalRoundTrip 原写死 2026-12-30 12:00 UTC 签发时间，跨日后 token 自然过期导致误报——改为 time.Now() 相对时间（非代码回归）。
+- 验证：`go test ./internal/auth -run TestUS1 -v` ✅ 6/6（建号即登录/改密门禁+豁免/未认证 401 统一格式/用户名+IP 双维限速 429/禁用即时+启用恢复+重置强制改密/审计全链路）；`go test ./internal/audit -v` ✅ 2/2（Recorder 容错+真实 PG 往返过滤分页）；全量回归 7 包 44 用例 ✅；`make e2e` ✅。
+- **端到端（真实二进制+真实 PG，curl）**：初始管理员自动创建→首登 must_change=true→未改密访问 /api/users 403 PASSWORD_CHANGE_REQUIRED→改密→建号 carol 201→carol 登录改密 me 200→未认证 401 统一格式→禁用后已签 token 即时 401→错密 3 次 401 后第 4 次 429；DB 审计核对：login ok×2/denied×3、change_password×2、user.create×1、user.disable×1；SIGTERM 优雅退出 ✅。**US1 后端 Checkpoint 达成**（门户页面部分待 T012）。
+- commit：50cb6d7
