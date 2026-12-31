@@ -15,6 +15,7 @@ import (
 	"github.com/logo749/appdock/internal/audit"
 	"github.com/logo749/appdock/internal/auth"
 	"github.com/logo749/appdock/internal/config"
+	"github.com/logo749/appdock/internal/datatoken"
 	"github.com/logo749/appdock/internal/mcpserver"
 	"github.com/logo749/appdock/internal/modeling"
 	"github.com/logo749/appdock/internal/store"
@@ -93,14 +94,24 @@ func main() {
 	if st != nil {
 		rec := audit.NewRecorder(st)
 		appSvc = apps.NewService(st, rec)
-		appSvc.SetProvisioner(modeling.NewEngine(st.Pool, rec).Provision)
+		eng := modeling.NewEngine(st.Pool, rec)
+		appSvc.SetProvisioner(eng.Provision)
 		mcpSrv.RegisterAppTools(appSvc)
+		mcpSrv.RegisterSchemaTools(appSvc, eng)
+		if issuer != nil {
+			mcpSrv.RegisterDataTools(appSvc, issuer, cfg.PostgRESTURL)
+		} else {
+			slog.Warn("JWT 密钥未配置：data 组工具不可用")
+		}
 	}
 	deps.MCP = mcpSrv.Handler()
 	router := web.NewRouter(deps)
 	if st != nil {
 		auth.NewHandlers(st, issuer, audit.NewRecorder(st)).Register(router)
 		apps.RegisterREST(router, appSvc)
+		if issuer != nil {
+			datatoken.RegisterREST(router, appSvc, issuer)
+		}
 	}
 
 	srv := &http.Server{
