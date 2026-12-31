@@ -19,6 +19,7 @@ const (
 	ActionCreateTable       = "model.create_table"
 	ActionAddColumn         = "model.add_column"
 	ActionAppCreate         = "app.create"
+	ActionUploadCreate      = "upload.create"
 	ActionKeyCreate         = "key.create"
 	ActionKeyRevoke         = "key.revoke"
 	ActionSkillpack         = "skillpack.download"

@@ -19,6 +19,7 @@ import (
 	"github.com/logo749/appdock/internal/datatoken"
 	"github.com/logo749/appdock/internal/mcpserver"
 	"github.com/logo749/appdock/internal/modeling"
+	"github.com/logo749/appdock/internal/publish"
 	"github.com/logo749/appdock/internal/store"
 	"github.com/logo749/appdock/internal/web"
 )
@@ -96,13 +97,16 @@ func main() {
 		deps.Users = st
 	}
 	var appSvc *apps.Service
+	var pubSvc *publish.Service
 	if st != nil {
 		rec := audit.NewRecorder(st)
 		appSvc = apps.NewService(st, rec)
 		eng := modeling.NewEngine(st.Pool, rec)
 		appSvc.SetProvisioner(eng.Provision)
+		pubSvc = publish.NewService(st, appSvc, rec, cfg.DataDir, cfg.PublicURL)
 		mcpSrv.RegisterAppTools(appSvc)
 		mcpSrv.RegisterSchemaTools(appSvc, eng)
+		mcpSrv.RegisterPublishTools(pubSvc)
 		if issuer != nil {
 			mcpSrv.RegisterDataTools(appSvc, issuer, cfg.PostgRESTURL)
 		} else {
@@ -115,6 +119,7 @@ func main() {
 		auth.NewHandlers(st, issuer, audit.NewRecorder(st)).Register(router)
 		auth.NewKeyHandlers(st, st, audit.NewRecorder(st), appdock.SkillFS, appdock.TemplateFS).Register(router)
 		apps.RegisterREST(router, appSvc)
+		publish.RegisterREST(router, pubSvc)
 		if issuer != nil {
 			datatoken.RegisterREST(router, appSvc, issuer)
 		}

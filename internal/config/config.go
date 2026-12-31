@@ -16,6 +16,7 @@ type Config struct {
 	PostgRESTURL string   // PostgREST 内部地址
 	JWTSecret    string   // HS256 密钥，与 PostgREST 共享；设置时须 ≥32 字符
 	CORSOrigins  []string // 开发机跨域白名单
+	PublicURL    string   // 平台对外基址（可选）：upload_url 等出参用绝对 URL
 	TLSCertFile  string   // 内网证书（可选，成对出现）
 	TLSKeyFile   string
 }
@@ -35,6 +36,7 @@ func Load() (*Config, error) {
 		DatabaseURL:  os.Getenv("APPDOCK_DATABASE_URL"),
 		PostgRESTURL: env("APPDOCK_POSTGREST_URL", "http://127.0.0.1:3000"),
 		JWTSecret:    os.Getenv("APPDOCK_JWT_SECRET"),
+		PublicURL:    strings.TrimRight(os.Getenv("APPDOCK_PUBLIC_URL"), "/"),
 		TLSCertFile:  os.Getenv("APPDOCK_TLS_CERT"),
 		TLSKeyFile:   os.Getenv("APPDOCK_TLS_KEY"),
 	}
@@ -64,6 +66,12 @@ func (c *Config) validate() error {
 	}
 	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
 		return fmt.Errorf("APPDOCK_TLS_CERT 与 APPDOCK_TLS_KEY 必须成对配置")
+	}
+	if c.PublicURL != "" {
+		u, err := url.Parse(c.PublicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("APPDOCK_PUBLIC_URL 非法: %q", c.PublicURL)
+		}
 	}
 	return nil
 }
