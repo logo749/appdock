@@ -23,7 +23,7 @@
 | GET /api/apps | 登录 | — | 已上架应用（全员）+ 本人 draft/unpublished；含元信息与 current_version |
 | POST /api/apps | 登录 | {slug, display_name, description?} | 同 MCP create_app（同 Service） |
 | GET /api/apps/:slug | 登录 | — | 详情+版本摘要 |
-| POST /api/apps/:slug/token | 登录（应用须已上架） | — | {token, expires_in:3600}；数据 token role=app_<slug>；门户 iframe 握手用 |
+| POST /api/apps/:slug/token | 登录；published 全员，draft/unpublished 仅 owner/admin（他人 NOT_FOUND）【B11/T016 修订：原"应用须已上架"与 US2 开发期预览矛盾】 | — | {token, expires_in:3600}；数据 token role=app_<slug>；门户 iframe 握手与开发期本地预览用 |
 | GET /api/apps/:slug/versions | owner/admin | — | 版本列表 |
 | POST /api/apps/:slug/rollback | owner/admin | {version} | 软链切换+审计；≤10s（SC-004） |
 | POST /api/apps/:slug/unpublish \| publish | owner/admin | — | 下架隐藏/重新上架；数据保留 |

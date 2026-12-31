@@ -37,8 +37,8 @@ func TestMigrateIdempotent(t *testing.T) {
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM platform.schema_migrations`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 {
-		t.Fatalf("迁移记录数应为 1，实际 %d", n)
+	if n != 2 {
+		t.Fatalf("迁移记录数应为 2（0001+0002），实际 %d", n)
 	}
 }
 
@@ -89,7 +89,8 @@ func TestSchemaObjects(t *testing.T) {
 	}
 }
 
-// TestPreConfig 验证 D4：pre_config 只暴露已上架应用，空集回退占位 schema。
+// TestPreConfig 验证 D4（B11/T016 修订）：pre_config 暴露全部已注册应用（draft 也可达，
+// 授权由数据 token 门禁与 GRANT 保证），空集回退占位 schema。
 func TestPreConfig(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -102,7 +103,10 @@ func TestPreConfig(t *testing.T) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// 清空应用（事务内，回滚后恢复），保证空集断言确定
+	// 清空应用（事务内，回滚后恢复），保证空集断言确定；先清子表满足外键
+	if _, err := tx.Exec(ctx, `DELETE FROM platform.app_tables`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM platform.app_versions`); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +147,7 @@ func TestPreConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := showSchemas(); got != "app_preconfig-demo" {
-		t.Fatalf("应只暴露已上架应用 app_preconfig-demo，实际 %q", got)
+	if got := showSchemas(); got != "app_preconfig-demo,app_preconfig-draft" {
+		t.Fatalf("应暴露全部应用（含 draft，B11 修订），实际 %q", got)
 	}
 }
