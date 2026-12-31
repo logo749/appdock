@@ -40,10 +40,14 @@ const versionsBody = {
   ],
 }
 
-function baseFetch(me: unknown, upload?: { status: number; body: unknown }) {
+function baseFetch(me: unknown, upload?: { status: number; body: unknown }, rollback?: { status: number; body: unknown }) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.startsWith("/api/me")) return new Response(JSON.stringify(me), { status: 200 })
+    if (url.startsWith("/api/apps/my-app/rollback") && init?.method === "POST") {
+      const r = rollback ?? { status: 200, body: { current_version: 1 } }
+      return new Response(JSON.stringify(r.body), { status: r.status })
+    }
     if (url.startsWith("/api/apps/my-app/versions")) return new Response(JSON.stringify(versionsBody), { status: 200 })
     if (url.startsWith("/api/apps")) return new Response(JSON.stringify({ apps: [myApp, otherApp] }), { status: 200 })
     if (url.startsWith("/api/uploads") && init?.method === "POST") {
@@ -144,5 +148,40 @@ describe("版本历史页（T023）", () => {
     expect(screen.getByText("网页")).toBeInTheDocument()
     expect(screen.getByText("历史")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "版本历史" })).toBeInTheDocument()
+  })
+})
+
+describe("版本回滚（T026）", () => {
+  async function openVersions() {
+    await screen.findByRole("option", { name: "我的应用（my-app）" })
+    fireEvent.change(screen.getByLabelText("选择应用"), { target: { value: "my-app" } })
+    await screen.findByText("当前")
+  }
+
+  it("历史版本有回滚按钮、当前版本没有；点击后 POST 正确并提示成功", async () => {
+    const fetchMock = baseFetch(memberMe)
+    vi.stubGlobal("fetch", fetchMock)
+    renderApp("/versions")
+    await openVersions()
+    expect(screen.getByRole("button", { name: "回滚到 v1" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "回滚到 v2" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "回滚到 v1" }))
+    expect(await screen.findByText("已回滚到 v1，刷新应用页面即可看到旧版。")).toBeInTheDocument()
+    const call = fetchMock.mock.calls.find(
+      ([u, i]) => String(u).startsWith("/api/apps/my-app/rollback") && (i as RequestInit)?.method === "POST",
+    )
+    expect(call).toBeTruthy()
+    expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({ version: 1 })
+  })
+
+  it("回滚失败（版本已被 GC）展示错误码与原因", async () => {
+    vi.stubGlobal(
+      "fetch",
+      baseFetch(memberMe, undefined, { status: 404, body: { error: { code: "NOT_FOUND", message: "版本不存在或已被 GC：1" } } }),
+    )
+    renderApp("/versions")
+    await openVersions()
+    fireEvent.click(screen.getByRole("button", { name: "回滚到 v1" }))
+    expect(await screen.findByText("[NOT_FOUND] 版本不存在或已被 GC：1")).toBeInTheDocument()
   })
 })

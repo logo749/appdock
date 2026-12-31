@@ -1,14 +1,18 @@
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { api, type AppSummary } from "@/lib/api"
+import { ApiError, api, type AppSummary } from "@/lib/api"
 
-// T023：版本历史（owner/admin）。回滚按钮在 T026 接入。
+// T023：版本历史（owner/admin）；T026：回滚到任一保留版本（软链原子切换）。
 export default function AppVersions() {
+  const queryClient = useQueryClient()
   const apps = useQuery({ queryKey: ["apps"], queryFn: api.listApps })
   const me = useQuery({ queryKey: ["me"], queryFn: api.me })
   const [slug, setSlug] = useState("")
+  const [notice, setNotice] = useState("")
+  const [error, setError] = useState("")
 
   const manageable = (apps.data?.apps ?? []).filter(
     (a) => me.data && (me.data.role === "admin" || a.owner_id === me.data.id),
@@ -18,13 +22,26 @@ export default function AppVersions() {
     queryFn: () => api.listVersions(slug),
     enabled: !!slug,
   })
+  const rollback = useMutation({
+    mutationFn: (version: number) => api.rollbackApp(slug, version),
+    onSuccess: (res) => {
+      setError("")
+      setNotice(`已回滚到 v${res.current_version}，刷新应用页面即可看到旧版。`)
+      queryClient.invalidateQueries({ queryKey: ["versions", slug] })
+      queryClient.invalidateQueries({ queryKey: ["apps"] })
+    },
+    onError: (err) => {
+      setNotice("")
+      setError(err instanceof ApiError ? `[${err.code}] ${err.message}` : "回滚失败，请稍后重试。")
+    },
+  })
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-8">
       <Card>
         <CardHeader>
           <CardTitle>版本历史</CardTitle>
-          <CardDescription>查看应用的历史发布版本；当前生效版本以“当前”标记。回滚能力将在后续版本提供。</CardDescription>
+          <CardDescription>查看应用的历史发布版本；当前生效版本以“当前”标记，可将任一保留版本一键回滚（秒级生效）。</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
@@ -47,6 +64,8 @@ export default function AppVersions() {
           </div>
 
           {!slug && <p className="text-muted-foreground text-sm">请选择一个应用以查看版本历史。</p>}
+          {notice && <p className="text-sm text-green-700">{notice}</p>}
+          {error && <p className="text-destructive text-sm">{error}</p>}
           {slug && versions.isLoading && <p className="text-muted-foreground text-sm">加载中…</p>}
           {slug && versions.isError && <p className="text-destructive text-sm">版本列表加载失败。</p>}
           {slug && versions.isSuccess && (versions.data?.versions.length ?? 0) === 0 && (
@@ -61,6 +80,7 @@ export default function AppVersions() {
                   <TableHead>通道</TableHead>
                   <TableHead>发布时间</TableHead>
                   <TableHead>状态</TableHead>
+                  <TableHead>操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -75,6 +95,18 @@ export default function AppVersions() {
                         <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">当前</span>
                       ) : (
                         <span className="text-muted-foreground text-xs">历史</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {!v.is_current && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={rollback.isPending}
+                          onClick={() => rollback.mutate(v.version)}
+                        >
+                          回滚到 v{v.version}
+                        </Button>
                       )}
                     </TableCell>
                   </TableRow>
