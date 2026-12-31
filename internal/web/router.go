@@ -59,6 +59,8 @@ func NewRouter(d Deps) *Router {
 	if d.MCP != nil {
 		rt.mux.Handle("/mcp", rt.CORS(d.MCP))
 	}
+	// T022：应用静态托管 /apps/<slug>/* → current 软链（发布/回滚即时生效）。
+	rt.mux.Handle("GET /apps/", appStatic(d.Config.DataDir))
 	rt.mux.Handle("/", portal.Handler())
 	return rt
 }
