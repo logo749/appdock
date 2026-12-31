@@ -7,6 +7,7 @@ import { api, clearToken, getToken, type Me } from "@/lib/api"
 import AppUpload from "@/pages/AppUpload"
 import AppVersions from "@/pages/AppVersions"
 import AppView from "@/pages/AppView"
+import Audit from "@/pages/Audit"
 import ChangePassword from "@/pages/ChangePassword"
 import Home from "@/pages/Home"
 import Keys from "@/pages/Keys"
@@ -60,6 +61,11 @@ function Layout({ user, children }: { user: Me; children: ReactNode }) {
               {user.role === "admin" && (
                 <Link className="hover:underline" to="/users">
                   用户管理
+                </Link>
+              )}
+              {user.role === "admin" && (
+                <Link className="hover:underline" to="/audit">
+                  审计日志
                 </Link>
               )}
             </nav>
@@ -128,6 +134,14 @@ export default function App() {
         element={
           <RequireSession>
             <Users />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/audit"
+        element={
+          <RequireSession>
+            <Audit />
           </RequireSession>
         }
       />

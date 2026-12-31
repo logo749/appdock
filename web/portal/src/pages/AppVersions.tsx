@@ -35,6 +35,21 @@ export default function AppVersions() {
       setError(err instanceof ApiError ? `[${err.code}] ${err.message}` : "回滚失败，请稍后重试。")
     },
   })
+  // T027（US6）：下架/重新上架（数据保留）。
+  const listing = useMutation({
+    mutationFn: (target: "unpublish" | "publish") =>
+      target === "unpublish" ? api.unpublishApp(slug) : api.republishApp(slug),
+    onSuccess: (app) => {
+      setError("")
+      setNotice(app.status === "unpublished" ? "已下架：门户不再展示，数据保留，可随时重新上架。" : "已重新上架，门户恢复展示。")
+      queryClient.invalidateQueries({ queryKey: ["apps"] })
+    },
+    onError: (err) => {
+      setNotice("")
+      setError(err instanceof ApiError ? `[${err.code}] ${err.message}` : "操作失败，请稍后重试。")
+    },
+  })
+  const selected = manageable.find((a) => a.slug === slug)
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-8">
@@ -64,6 +79,23 @@ export default function AppVersions() {
           </div>
 
           {!slug && <p className="text-muted-foreground text-sm">请选择一个应用以查看版本历史。</p>}
+          {slug && selected && (
+            <div className="flex items-center gap-3 text-sm">
+              <span className="text-muted-foreground">
+                状态：{selected.status === "published" ? "已上架" : selected.status === "unpublished" ? "已下架" : "开发中（草稿）"}
+              </span>
+              {selected.status === "published" && (
+                <Button variant="outline" size="sm" disabled={listing.isPending} onClick={() => listing.mutate("unpublish")}>
+                  下架应用
+                </Button>
+              )}
+              {selected.status === "unpublished" && (
+                <Button variant="outline" size="sm" disabled={listing.isPending} onClick={() => listing.mutate("publish")}>
+                  重新上架
+                </Button>
+              )}
+            </div>
+          )}
           {notice && <p className="text-sm text-green-700">{notice}</p>}
           {error && <p className="text-destructive text-sm">{error}</p>}
           {slug && versions.isLoading && <p className="text-muted-foreground text-sm">加载中…</p>}

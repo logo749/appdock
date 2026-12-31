@@ -60,6 +60,25 @@ export interface PublishResult {
   published_at: string
 }
 
+export interface AuditRecord {
+  id: number
+  actor_id: number | null
+  actor_name: string
+  action: string
+  object_type: string
+  object_id: string
+  result: "ok" | "denied" | "error"
+  detail: Record<string, unknown>
+  created_at: string
+}
+
+export interface AuditPage {
+  items: AuditRecord[]
+  page: number
+  page_size: number
+  total: number
+}
+
 /** 统一错误：后端 {"error":{code,message}}。 */
 export class ApiError extends Error {
   constructor(
@@ -142,6 +161,19 @@ export const api = {
   /** 回滚到保留版本（owner/admin，T026）：软链原子切换，秒级生效。 */
   rollbackApp: (slug: string, version: number) =>
     request<{ current_version: number }>("POST", `/api/apps/${slug}/rollback`, { version }),
+  /** 下架（owner/admin，T027）：门户隐藏，数据保留。 */
+  unpublishApp: (slug: string) => request<AppSummary>("POST", `/api/apps/${slug}/unpublish`),
+  /** 重新上架（owner/admin，T027）。 */
+  republishApp: (slug: string) => request<AppSummary>("POST", `/api/apps/${slug}/publish`),
+  /** 审计查询（admin，T027）：action 精确匹配、actor 按用户名、page 从 1 起。 */
+  listAudit: (params: { action?: string; actor?: string; page?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (params.action) q.set("action", params.action)
+    if (params.actor) q.set("actor", params.actor)
+    if (params.page && params.page > 1) q.set("page", String(params.page))
+    const qs = q.toString()
+    return request<AuditPage>("GET", `/api/audit${qs ? `?${qs}` : ""}`)
+  },
   /** 换发应用数据 token（published 全员；draft/unpublished 仅 owner/admin）。iframe 握手注入，不经 URL。 */
   getAppToken: (slug: string) => request<{ token: string; expires_in: number }>("POST", `/api/apps/${slug}/token`),
   /** 网页通道发布：multipart(file+app)，同步校验→落位→发布（与 MCP publish_app 同 Service）。 */
