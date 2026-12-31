@@ -127,10 +127,20 @@ func (s *Service) Release(ctx context.Context, app store.App, userID int64, zipP
 	})
 	// 版本 GC（保留最近 10 版，current/最新版永不删）：best-effort，失败不影响发布结果。
 	s.gcVersions(ctx, app, n)
-	return ReleaseResult{
+	res := ReleaseResult{
 		Version: n, Semver: m.Version, URL: "/apps/" + app.Slug + "/",
 		PublishedAt: v.CreatedAt.UTC().Format(time.RFC3339),
-	}, nil
+	}
+	// T028 磁盘水位：超阈值时发布结果明示告警（不静默失败），并落审计 detail。
+	if w := diskWarning(DiskUsagePct(s.dataDir), s.warnPct); w != "" {
+		res.DiskWarning = w
+		slog.WarnContext(ctx, "磁盘水位告警", "app", app.Slug, "disk_usage_pct", DiskUsagePct(s.dataDir))
+		s.audit.Record(ctx, audit.Entry{
+			ActorID: audit.ActorPtr(userID), Action: audit.ActionPublish, ObjectType: "app", ObjectID: app.Slug,
+			Result: audit.ResultOK, Detail: map[string]any{"version": n, "disk_warning": w},
+		})
+	}
+	return res, nil
 }
 
 // extractZip 解压到目标目录（条目已经 ValidateZip 安全校验，此处再兜底一次）。

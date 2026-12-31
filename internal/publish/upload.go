@@ -44,6 +44,8 @@ type ReleaseResult struct {
 	Semver      string `json:"semver"`
 	URL         string `json:"url"`
 	PublishedAt string `json:"published_at"`
+	// DiskWarning 磁盘水位告警（T028）：发布成功但水位超阈值时明示，不静默失败。
+	DiskWarning string `json:"disk_warning,omitempty"`
 }
 
 // Service 上传与发布服务。release 由 T021 挂接（校验→原子落位→软链切换）。
@@ -55,11 +57,12 @@ type Service struct {
 	publicURL string // 可选：upload_url 绝对前缀（APPDOCK_PUBLIC_URL）
 	locks     appLocks
 	release   func(ctx context.Context, app store.App, userID int64, zipPath, channel string) (ReleaseResult, error)
+	warnPct   float64 // 磁盘告警阈值（T028，默认 DiskWarnPct；测试可注入）
 }
 
 // NewService 装配服务。
 func NewService(st *store.Store, appSvc *apps.Service, rec *audit.Recorder, dataDir, publicURL string) *Service {
-	return &Service{st: st, apps: appSvc, audit: rec, dataDir: dataDir, publicURL: strings.TrimRight(publicURL, "/")}
+	return &Service{st: st, apps: appSvc, audit: rec, dataDir: dataDir, publicURL: strings.TrimRight(publicURL, "/"), warnPct: DiskWarnPct}
 }
 
 // SetReleaser 挂接发布落位（T021）。
