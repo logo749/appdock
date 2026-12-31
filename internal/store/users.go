@@ -10,10 +10,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// 存储层哨兵错误：handler 据此映射 404/409。
+// 存储层哨兵错误：handler 据此映射 404/409/400。
 var (
-	ErrNotFound = errors.New("记录不存在")
-	ErrConflict = errors.New("唯一约束冲突")
+	ErrNotFound   = errors.New("记录不存在")
+	ErrConflict   = errors.New("唯一约束冲突")
+	ErrValidation = errors.New("字段不合法（DB 约束拒绝）")
 )
 
 // User 对应 platform.users（契约 platform-schema.sql）。

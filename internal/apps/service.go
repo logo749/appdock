@@ -1,0 +1,119 @@
+// Package apps 提供应用注册与归属/可见性规则（FR-005/010，契约 rest-api.md 与 mcp-tools.md）。
+// REST 与 MCP 共用本 Service，保证两通道行为一致。
+package apps
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+
+	"github.com/logo749/appdock/internal/audit"
+	"github.com/logo749/appdock/internal/store"
+)
+
+// slugRe 契约：^[a-z][a-z0-9-]{1,39}$（DB CHECK 兜底）。
+var slugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,39}$`)
+
+// Error 业务错误：Code 取平台码（VALIDATION/CONFLICT/NOT_FOUND/FORBIDDEN_APP）。
+// Error() 输出统一 JSON——MCP 工具错误经 go-sdk 转为 IsError 结果文本，Agent 可直接解析 code/message。
+type Error struct {
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string {
+	b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": e.Code, "message": e.Message}})
+	return string(b)
+}
+
+func errf(code, message string) *Error { return &Error{Code: code, Message: message} }
+
+// Service 应用注册服务。
+type Service struct {
+	st    *store.Store
+	audit *audit.Recorder
+}
+
+// NewService 装配服务（audit 可为 nil）。
+func NewService(st *store.Store, rec *audit.Recorder) *Service {
+	return &Service{st: st, audit: rec}
+}
+
+// IsAdmin 按 DB 角色判定管理员（JWT role 仅承载 portal/app_<slug> 语义）。
+func (s *Service) IsAdmin(ctx context.Context, userID int64) bool {
+	u, err := s.st.UserByID(ctx, userID)
+	return err == nil && u.Role == "admin"
+}
+
+// Create 注册应用（归属创建者，status=draft）。
+// schema/角色供给由建模引擎在 T014 挂接（plan D3）；本任务仅注册元数据。
+func (s *Service) Create(ctx context.Context, userID int64, slug, displayName, description string) (store.App, error) {
+	switch {
+	case !slugRe.MatchString(slug):
+		return store.App{}, errf("VALIDATION", "slug 须匹配 ^[a-z][a-z0-9-]{1,39}$（2–40 位小写字母/数字/连字符，字母开头）")
+	case len([]rune(displayName)) < 1 || len([]rune(displayName)) > 40:
+		return store.App{}, errf("VALIDATION", "display_name 长度须为 1–40 字符")
+	case len([]rune(description)) > 200:
+		return store.App{}, errf("VALIDATION", "description 最长 200 字符")
+	}
+	a, err := s.st.CreateApp(ctx, slug, displayName, description, userID)
+	if errors.Is(err, store.ErrConflict) {
+		return store.App{}, errf("CONFLICT", "slug 已被占用（全局唯一），请换一个标识")
+	}
+	if errors.Is(err, store.ErrValidation) {
+		return store.App{}, errf("VALIDATION", "字段不合法（DB 约束拒绝）")
+	}
+	if err != nil {
+		return store.App{}, err
+	}
+	s.audit.Record(ctx, audit.Entry{
+		ActorID: audit.ActorPtr(userID), Action: audit.ActionAppCreate, ObjectType: "app",
+		ObjectID: slug, Result: audit.ResultOK,
+	})
+	return a, nil
+}
+
+// Get 应用详情：published 全员可见；draft/unpublished 仅创建者与 admin（他人视同不存在，不泄露存在性）。
+func (s *Service) Get(ctx context.Context, userID int64, slug string) (store.App, error) {
+	a, err := s.st.AppBySlug(ctx, slug)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.App{}, errf("NOT_FOUND", "应用不存在："+slug)
+	}
+	if err != nil {
+		return store.App{}, err
+	}
+	if a.Status != "published" && a.OwnerID != userID && !s.IsAdmin(ctx, userID) {
+		return store.App{}, errf("NOT_FOUND", "应用不存在："+slug)
+	}
+	return a, nil
+}
+
+// ListVisible 门户列表：published（全员）+ 本人 draft/unpublished；admin 全部。
+func (s *Service) ListVisible(ctx context.Context, userID int64) ([]store.App, error) {
+	return s.st.ListVisibleApps(ctx, userID, s.IsAdmin(ctx, userID))
+}
+
+// ListMine 本人应用（MCP list_my_apps，含建表数）。
+func (s *Service) ListMine(ctx context.Context, userID int64) ([]store.MineApp, error) {
+	return s.st.ListMyApps(ctx, userID)
+}
+
+// RequireManage 管理权限门禁（发布/回滚/建模/下架用）：仅创建者与 admin。
+func (s *Service) RequireManage(ctx context.Context, userID int64, slug string) (store.App, error) {
+	a, err := s.st.AppBySlug(ctx, slug)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.App{}, errf("NOT_FOUND", "应用不存在："+slug)
+	}
+	if err != nil {
+		return store.App{}, err
+	}
+	if a.OwnerID != userID && !s.IsAdmin(ctx, userID) {
+		s.audit.Record(ctx, audit.Entry{
+			ActorID: audit.ActorPtr(userID), Action: audit.ActionAdminDenied, ObjectType: "app",
+			ObjectID: slug, Result: audit.ResultDenied, Detail: map[string]any{"reason": "not_owner"},
+		})
+		return store.App{}, errf("FORBIDDEN_APP", "只能管理自己创建的应用（管理员除外）")
+	}
+	return a, nil
+}
