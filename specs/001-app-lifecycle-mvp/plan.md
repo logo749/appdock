@@ -26,7 +26,7 @@
 |------|---------|------|
 | I 规格先行 | ✅ | 本 plan 待用户确认后才进入 tasks/实现 |
 | II 离线优先 | ✅ | 全部依赖为可搬运物料：Go 静态二进制、PG 便携二进制、PostgREST 静态二进制；前端构建全部在开发机 |
-| III 单机无容器 | ✅ | 仅 3 个 systemd 服务：appdock、postgresql、postgrest；不引入 nginx/Docker（见决策 D2） |
+| III 单机无容器 | ✅ | 仅 3 个 systemd 服务：appdock、postgresql、postgrest；不引入 nginx/Docker（见决策 2） |
 | IV 权限从简 | ✅ | 两角色、直发上架；JWT claim 契约标准化，SSO 升级路保留 |
 | V 复用优先 | ✅ | Go/PG/PostgREST/go-sdk/shadcn/Radix/TanStack 全部宽松许可证、无功能墙 |
 | VI 文档即仓库 | ✅ | plan/tasks/contracts 全部入 specs/；汇报引用编号 |
@@ -100,50 +100,50 @@ zip 上传后解压到临时目录 → 校验 app.json/入口/大小/表归属 �
 ```text
 appdock/
 ├── specs/
-│   ├── constitution.md                  # 已批准
-│   └── 001-app-lifecycle-mvp/
-│       ├── spec.md                      # 已确认
-│       ├── plan.md                      # 本文件
-│       ├── tasks.md                     # 阶段3产出
-│       └── contracts/
-│           ├── mcp-tools.md             # MCP 工具参数级契约
-│           ├── rest-api.md              # 管理面 REST 契约
-│           ├── app-manifest.md          # app.json 发布契约
-│           └── platform-schema.sql      # platform schema DDL
+│   ├── constitution.md                  # 已批准
+│   └── 001-app-lifecycle-mvp/
+│       ├── spec.md                      # 已确认
+│       ├── plan.md                      # 本文件
+│       ├── tasks.md                     # 阶段3产出
+│       └── contracts/
+│           ├── mcp-tools.md             # MCP 工具参数级契约
+│           ├── rest-api.md              # 管理面 REST 契约
+│           ├── app-manifest.md          # app.json 发布契约
+│           └── platform-schema.sql      # platform schema DDL
 ├── cmd/appdock/main.go                  # 入口：装配模块、systemd 友好
 ├── internal/
-│   ├── config/config.go                 # env/文件配置
-│   ├── store/                           # pgx 连接池、platform 迁移
-│   │   ├── store.go
-│   │   └── migrations/0001_init.sql
-│   ├── auth/                            # 登录/JWT/APIKey/限速
-│   │   ├── auth.go, jwt.go, apikey.go, ratelimit.go
-│   ├── apps/                            # 应用注册表服务
-│   │   └── service.go
-│   ├── modeling/                        # 声明式 DDL 生成、角色/schema 供给、NOTIFY
-│   │   ├── ddl.go, provision.go
-│   ├── publish/                         # 上传会话、校验、版本落位、软链、回滚、GC
-│   │   ├── upload.go, validate.go, release.go
-│   ├── datatoken/                       # 应用数据 token 换发
-│   ├── mcpserver/                       # go-sdk 装配与 16 个工具 handler
-│   │   ├── server.go, tools_*.go
-│   ├── web/                             # 静态托管、/rest 反代、CORS、TLS
-│   │   └── router.go
-│   └── audit/audit.go
+│   ├── config/config.go                 # env/文件配置
+│   ├── store/                           # pgx 连接池、platform 迁移
+│   │   ├── store.go
+│   │   └── migrations/0001_init.sql
+│   ├── auth/                            # 登录/JWT/APIKey/限速
+│   │   ├── auth.go, jwt.go, apikey.go, ratelimit.go
+│   ├── apps/                            # 应用注册表服务
+│   │   └── service.go
+│   ├── modeling/                        # 声明式 DDL 生成、角色/schema 供给、NOTIFY
+│   │   ├── ddl.go, provision.go
+│   ├── publish/                         # 上传会话、校验、版本落位、软链、回滚、GC
+│   │   ├── upload.go, validate.go, release.go
+│   ├── datatoken/                       # 应用数据 token 换发
+│   ├── mcpserver/                       # go-sdk 装配与 16 个工具 handler
+│   │   ├── server.go, tools_*.go
+│   ├── web/                             # 静态托管、/rest 反代、CORS、TLS
+│   │   └── router.go
+│   └── audit/audit.go
 ├── web/portal/                          # 门户+管理面（Vite React TS Tailwind shadcn）
-│   ├── src/{pages,components/ui,lib}/
-│   └── vite.config.ts                   # 构建产物供 go:embed
+│   ├── src/{pages,components/ui,lib}/
+│   └── vite.config.ts                   # 构建产物供 go:embed
 ├── template/app/                        # 应用脚手架（同栈 + 平台 SDK + base path 约定）
-│   ├── src/lib/platform.ts              # 平台 SDK：token、数据访问封装
-│   └── app.json                         # 发布契约样例
+│   ├── src/lib/platform.ts              # 平台 SDK：token、数据访问封装
+│   └── app.json                         # 发布契约样例
 ├── skill/                               # 开发接入包源
-│   ├── SKILL.md, conventions.md
-│   └── mcp-config.json.tmpl
+│   ├── SKILL.md, conventions.md
+│   └── mcp-config.json.tmpl
 ├── deploy/
-│   ├── appdock.service, postgrest.service, postgresql.service
-│   ├── postgrest.conf
-│   ├── install.sh                       # 离线安装（预检+initdb+迁移+起服务）
-│   └── offline-manifest.md              # 离线物料清单与搬运步骤
+│   ├── appdock.service, postgrest.service, postgresql.service
+│   ├── postgrest.conf
+│   ├── install.sh                       # 离线安装（预检+initdb+迁移+起服务）
+│   └── offline-manifest.md              # 离线物料清单与搬运步骤
 └── docs/quickstart.md
 ```
 
@@ -187,6 +187,18 @@ appdock/
 
 无 Constitution 违例，本节无条目。
 
-## Actual Deviations *(Converge 阶段回写)*
+## Actual Deviations *(Converge 阶段回写，2026-12-31)*
 
-- 无（尚未实现）
+实现与 plan 的偏差汇总（详细过程与编号①–㉒见 tasks.md 执行记录）：
+
+| 决策 | 实际偏差 | 理由 |
+|------|---------|------|
+| D1 前端 | 无偏差：shadcn/ui + Tailwind 4 + TanStack + RHF/Zod 按计划落地；门户 vitest 36 用例、模板 14 用例 | — |
+| D2 拓扑 | ①embed.go 位于 web/portal/（go:embed 不能跨父目录）；unit 安装名加 appdock- 前缀避免与发行版 postgresql.service 冲突；启动顺序定为 PG→appdock（迁移建 authenticator）→PostgREST；数据目录默认 /opt/appdock/data/apps（install.sh PREFIX 化，非 /var/lib/appdock） | 功能等价；部署自洽 |
+| D3 隔离 | authenticator 为 LOGIN NOINHERIT，由启动迁移幂等前置创建（③）；补 GRANT app_<slug> TO authenticator（⑤）；trust 免密仅限回环（单机简化认证边界写入 quickstart） | PostgREST SET ROLE 机制要求 |
+| D4 动态暴露 | **契约修订⑫**：pre_config 暴露全部已注册应用 schema（含 draft），数据 token 门禁改为 published 全员 / draft 仅 owner/admin | 原契约与 US2 开发期预览矛盾；暴露≠授权，安全结果不变 |
+| D5 MCP | go-sdk 定版 v1.9.1；错误载体为 CallToolResult.IsError+文本 JSON（⑩，SDK 行为）；upload_url 绝对化依赖 APPDOCK_PUBLIC_URL（⑮，install.sh 默认写入）；get_logs server 日志为进程内环形缓冲 500 条（㉑，持久化归 journald）；jsonschema tag 禁 WORD= 片段（㉑） | SDK 约束与无状态 HTTP 架构 |
+| D6 发布 | 500MB 解压总量护栏（⑯，zip bomb 加固）；暂存包成败均消费（⑰）；publish 出参增 disk_warning（㉑，契约扩展，明示告警不静默失败） | 安全加固与 spec Edge Case 落实 |
+| D7 认证 | 一人一 key=签发即轮换（⑬）；禁止禁用自己（⑦）；审计 REST 放 auth 包（⑳，store→audit 单向依赖防环）；SDK Profile 前缀 app_（⑭） | 防死锁/防自锁/依赖方向 |
+| D8 PG 物料 | **theseus GNU/musl 双路径实测失败**（glibc 2.36 / 缺 musl loader）→ 改 zonky 17.12.0（glibc≥2.17）；zonky 无 psql/createdb → 直接用 initdb 自带 postgres 维护库（④）；EDB 备选未启用 | 目标机实测为准（plan 既定原则） |
+| 其他 | lockfile 不入库→npm 依赖快照（②，T029 脚本化）；Makefile test -p 1（⑧，共享 PG 防跨包清场干扰）；appView 增 owner_name（⑱，US4 元信息要求）；root+systemd 生产路径 VM 无法实测（㉒，--no-service 全链路已实测） | 工程约束与环境限制 |
