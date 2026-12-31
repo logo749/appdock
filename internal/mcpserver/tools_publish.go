@@ -20,7 +20,7 @@ type createUploadOut struct {
 	CurlExample string `json:"curl_example"`
 }
 
-// RegisterPublishTools 注册 publish 组工具（T019 create_upload；T021 publish_app/list_versions；rollback_app 由 T026 扩展）。
+// RegisterPublishTools 注册 publish 组工具（T019 create_upload；T021 publish_app/list_versions；T026 rollback_app）。
 // upload_url 默认相对路径（以平台地址为基）；配置 APPDOCK_PUBLIC_URL 时为绝对 URL。
 func (s *Server) RegisterPublishTools(pub *publish.Service) {
 	mcp.AddTool(s.mcp, &mcp.Tool{
@@ -72,6 +72,21 @@ func (s *Server) RegisterPublishTools(pub *publish.Service) {
 		}
 		return nil, listVersionsOut{Versions: vs}, nil
 	})
+
+	mcp.AddTool(s.mcp, &mcp.Tool{
+		Name:        "rollback_app",
+		Description: "回滚应用到任一保留版本（软链原子切换，秒级生效）；版本已被 GC 时返回 NOT_FOUND。仅本人应用，admin 例外。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in rollbackAppArgs) (*mcp.CallToolResult, publish.RollbackResult, error) {
+		uid, err := toolUser(ctx)
+		if err != nil {
+			return nil, publish.RollbackResult{}, err
+		}
+		res, err := pub.Rollback(ctx, uid, in.App, in.Version)
+		if err != nil {
+			return nil, publish.RollbackResult{}, err
+		}
+		return nil, res, nil
+	})
 }
 
 type publishAppArgs struct {
@@ -85,4 +100,9 @@ type listVersionsArgs struct {
 
 type listVersionsOut struct {
 	Versions []publish.VersionInfo `json:"versions"`
+}
+
+type rollbackAppArgs struct {
+	App     string `json:"app" jsonschema:"应用 slug（须为本人应用，admin 例外）"`
+	Version int    `json:"version" jsonschema:"目标版本号（须为保留版本，已被 GC 则 NOT_FOUND）"`
 }

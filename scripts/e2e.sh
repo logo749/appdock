@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# AppDock E2E 完整闭环（T025，US4 Checkpoint）。
+# AppDock E2E 完整闭环（T025 US4 + T026 US5 回滚）。
 # 流程：构建→清场→起 PostgREST+appdock→建号登录→双用户双应用→建表→MCP 上传发布→
 #       门户列表元信息→静态托管→MCP 数据 CRUD→数据 token /rest CRUD→跨应用拒绝→
-#       网页通道发布→SPA/bundle→优雅退出。回滚断言随 T026 补入（见文末占位）。
+#       网页通道发布→SPA/bundle→回滚闭环（MCP+REST，v1→v2→v1→v2）→优雅退出。
 # 前置：开发机 PG 在跑（APPDOCK_TEST_DSN）、offline/postgrest 物料、Go、python3、curl。
 # 注意：登录限速 5 次/分钟/IP，本脚本登录 3 次；连续两次运行请间隔 ≥1 分钟。
 set -u
@@ -215,7 +215,26 @@ grep -q "应用码头" "$DATA/bundle.js" && grep -q "appdock:token" "$DATA/bundl
 N=$(find "$DATA/uploads" -name '*.zip' 2>/dev/null | wc -l)
 [ "$N" = "0" ] && ok "暂存包已消费" || bad "暂存残留" "$N"
 
-# ---- T026 占位：回滚闭环（v1→v2→rollback v1，≤10s 生效）随 T026 补入 ----
+# ---- T026 回滚闭环（US5：v1→v2→回滚 v1，软链切换秒级生效；审计落库由 Go 测试覆盖）----
+mkzip 2.0.0 e2e-loop-a "$DATA/a-v2.zip" "E2E-LOOP-A-V2"
+ID=$(upload_put "$K1" "$DATA/a-v2.zip" e2e-loop-a)
+R=$(mcp "$K1" publish_app "{\"app\":\"e2e-loop-a\",\"upload_id\":\"$ID\"}")
+[ "$(echo "$R" | jget "['data']['version']")" = "2" ] && ok "MCP publish A v2" || bad "publish A v2" "$R"
+curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V2" && ok "静态托管 A v2 生效" || bad "静态 A v2" "missing"
+R=$(mcp "$K1" rollback_app '{"app":"e2e-loop-a","version":1}')
+[ "$(echo "$R" | jget "['data']['current_version']")" = "1" ] && ok "MCP rollback_app A→v1" || bad "rollback A" "$R"
+curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V1" && ok "回滚后静态托管恢复 v1（≤10s）" || bad "静态回滚" "missing"
+CUR=$(curl -s "$BASE/api/apps/e2e-loop-a/versions" -H "Authorization: Bearer $T1" | python3 -c "import sys,json;vs=json.load(sys.stdin)['versions'];print([v['version'] for v in vs if v['is_current']][0])")
+[ "$CUR" = "1" ] && ok "versions is_current=1" || bad "is_current" "$CUR"
+R=$(mcp "$K2" rollback_app '{"app":"e2e-loop-a","version":2}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "FORBIDDEN_APP" && ok "他人回滚拒绝 FORBIDDEN_APP" || bad "他人回滚" "$R"
+R=$(mcp "$K1" rollback_app '{"app":"e2e-loop-a","version":99}')
+[ "$(echo "$R" | jget "['isError']")" = "True" ] && echo "$R" | grep -q "NOT_FOUND" && ok "不存在版本 NOT_FOUND" || bad "rollback 99" "$R"
+CODE=$(curl -s -o "$DATA/rb.json" -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/rollback" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{"version":2}')
+[ "$CODE" = "200" ] && [ "$(jget "['current_version']" < "$DATA/rb.json")" = "2" ] && ok "REST rollback A→v2" || bad "REST rollback" "$CODE $(cat "$DATA/rb.json")"
+curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V2" && ok "REST 回滚后静态托管 v2" || bad "静态 REST 回滚" "missing"
+N=$(find "$DATA/uploads" -name '*.zip' 2>/dev/null | wc -l)
+[ "$N" = "0" ] && ok "回滚段暂存零残留" || bad "回滚段暂存残留" "$N"
 
 # ---- 优雅退出 ----
 kill -TERM "$ADK_PID"
@@ -226,4 +245,4 @@ ADK_PID=""
 echo "=============================="
 echo "[e2e] PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = "0" ] || exit 1
-echo "[e2e] 完整闭环通过（US4 Checkpoint：两应用各自录数互不可见）"
+echo "[e2e] 完整闭环通过（US4：两应用各自录数互不可见；US5：回滚秒级生效）"
