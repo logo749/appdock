@@ -1,6 +1,6 @@
 # Feature Specification: AppDock MVP —— 应用开发到发布的完整闭环
 
-**Feature**: `001-app-lifecycle-mvp` | **Created**: 2026-12-30 | **Status**: Confirmed（2026-12-30 用户确认）
+**Feature**: `001-app-lifecycle-mvp` | **Created**: 2026-12-30 | **Status**: Implemented（2026-12-31 终验通过，见 docs/verification/m1-acceptance.md；残留项：T009 OpenCode 真机豁免、root+systemd 生产路径待用户环境复核）
 **Input**: 在公司内网搭建内部应用平台：员工本地 AI Agent（OpenCode）接入平台开发 Skill 开发应用页面与代码；Agent 通过 MCP 发布应用到门户，或用户手工上传发布；门户集中展示多个应用。第一版必须完整走通开发到发布全流程。
 
 ## 背景与目标
@@ -24,7 +24,6 @@
 **Independent Test**: 管理员建号 → 新用户登录成功 → 未登录访问被拒。
 
 **Acceptance Scenarios**:
-
 1. **Given** 管理员已登录, **When** 创建一个新账号, **Then** 该账号可立即登录门户。
 2. **Given** 未登录状态, **When** 访问门户页面、应用页面或数据接口, **Then** 一律被拒绝并引导登录。
 3. **Given** 某账号连续多次输错密码, **When** 继续尝试登录, **Then** 被临时限制并收到明确提示。
@@ -38,7 +37,6 @@
 **Independent Test**: 全新账号下载接入包 → OpenCode 连接成功 → Agent 建应用建表 → 本地预览页面可读写数据。
 
 **Acceptance Scenarios**:
-
 1. **Given** 已登录开发者, **When** 下载开发接入包, **Then** 包内含开发 Skill、应用模板与本人专属连接凭据，并附接入说明。
 2. **Given** OpenCode 已按说明配置, **When** Agent 连接平台, **Then** 能列出可用能力并读取平台开发规范。
 3. **Given** Agent 已连接, **When** 按 Skill 指引创建应用并定义数据表, **Then** 平台返回成功，且 Agent 能查询到刚定义的表结构。
@@ -53,7 +51,6 @@
 **Independent Test**: 同一产物包分别经两通道发布，门户呈现与行为一致。
 
 **Acceptance Scenarios**:
-
 1. **Given** 产物包符合发布契约, **When** Agent 通过 MCP 发布, **Then** 发布成功，门户应用列表出现该应用且可打开使用。
 2. **Given** 同一产物包, **When** 用户在网页手工上传发布, **Then** 校验规则、发布结果与 MCP 通道完全一致。
 3. **Given** 产物包缺少应用描述信息或入口文件, **When** 任一通道发布, **Then** 被拒绝并返回明确、可操作的错误原因。
@@ -68,7 +65,6 @@
 **Independent Test**: 两个不同应用各自录入数据，互相不可见；跨应用凭据访问被拒。
 
 **Acceptance Scenarios**:
-
 1. **Given** 已有若干已发布应用, **When** 用户打开门户, **Then** 左侧展示应用列表及元信息，点击可在门户内打开应用。
 2. **Given** 应用 A 与应用 B 各有数据, **When** 用应用 A 的凭据请求应用 B 的数据, **Then** 被拒绝。
 3. **Given** 应用正常运行, **When** 用户在应用内提交数据后刷新页面, **Then** 数据持久存在。
@@ -81,7 +77,6 @@
 **Independent Test**: 发布 v1、v2 后回滚 v1，门户行为恢复 v1。
 
 **Acceptance Scenarios**:
-
 1. **Given** 应用已发布多个版本, **When** 创建者查看版本历史, **Then** 能看到版本号、发布时间、发布通道。
 2. **Given** 当前为 v2, **When** 创建者回滚到 v1, **Then** 门户打开的应用恢复 v1 行为，且回滚操作被记录。
 
@@ -93,7 +88,6 @@
 **Independent Test**: 下架后门户列表消失但数据仍在；管理员能查到发布/回滚/建模操作记录。
 
 **Acceptance Scenarios**:
-
 1. **Given** 某应用已上架, **When** 创建者或管理员下架它, **Then** 门户列表不再展示，历史数据保留，可重新上架。
 2. **Given** 平台发生过登录、建模、发布、回滚、下架操作, **When** 管理员查看审计记录, **Then** 能看到操作人、时间、对象与结果。
 
