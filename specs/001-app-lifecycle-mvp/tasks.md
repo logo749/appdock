@@ -40,7 +40,7 @@
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
 | T013 ✅ | 应用注册：`internal/apps/service.go`（slug 校验/唯一/归属）、REST handlers、`mcpserver/tools_app.go`（create_app/list_my_apps） | T008,T010 | 重名 409；非本人应用操作 403；REST 与 MCP 行为一致 | `go test ./internal/apps ./internal/mcpserver -run TestApp -v` |
-| T014 | 建模引擎：`internal/modeling/{provision.go,ddl.go}`（schema+角色+默认权限供给；create_table/add_column 类型白名单；app_tables 元数据；NOTIFY reload） | T013 | 真 PG：建表成功、app 角色仅能访问本 schema、跨 schema 拒绝；DDL 注入用例被拒 | `APPDOCK_TEST_DSN=... go test ./internal/modeling -v` |
+| T014 ✅ | 建模引擎：`internal/modeling/{provision.go,ddl.go}`（schema+角色+默认权限供给；create_table/add_column 类型白名单；app_tables 元数据；NOTIFY reload） | T013 | 真 PG：建表成功、app 角色仅能访问本 schema、跨 schema 拒绝；DDL 注入用例被拒 | `APPDOCK_TEST_DSN=... go test ./internal/modeling -v` |
 | T015 | MCP schema+data 工具：`mcpserver/{tools_schema.go,tools_data.go}`（create_table/add_column/list_tables/describe_table；query/insert/update/delete 经内部 PostgREST 通道，参数契约见 contracts/mcp-tools.md） | T014 | 8 工具集成测试通过；update/delete 强制非空 filter；limit 上限生效 | `go test ./internal/mcpserver -run TestSchemaTools\|TestDataTools -v` |
 | T016 | 数据 token 换发与隔离：`internal/datatoken/token.go`、router 集成（会话→app token→/rest→PostgREST） | T014,T007 | 跨应用访问 100% 拒绝（SC-003）；token 过期拒绝 | `APPDOCK_TEST_DSN=... go test ./internal/datatoken ./internal/web -run TestIsolation -v` |
 | T017 | 接入包与凭据：`internal/auth/apikey.go`、skillpack handler（zip：SKILL+conventions+模板+含 key 的 mcp-config）、`web/portal/src/pages/Keys.tsx`、`skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}` | T013 | zip 内容完整；key 吊销后 MCP 调用被拒（US2 场景 5）；一人一 key | `go test ./internal/auth -run TestSkillpack\|TestAPIKey -v` |
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -171,3 +171,11 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端（真实二进制+真实 PG，curl）**：初始管理员首登改密→POST /api/apps 注册 helpdesk 201（draft/profile=app_helpdesk/rest_base=/rest）→重复 slug 409→非法 slug 400→列表/详情正确→/mcp 无 key 401→审计核对 app.create ok×1/login ok×2 denied×1/change_password×1→SIGTERM 优雅退出 ✅。
 - 杂项：全仓 gofmt 统一补齐文件末尾换行（config/mcpserver/web 等 7 个既有文件，无逻辑变更）。
 - commit：50f3b0a、8e35512、32bbd75（代码）；d9820b7、5c8f909、b8630d5（gofmt）
+
+### B10 / T014（2026-12-31）✅
+- 交付：internal/modeling/provision.go（Engine.Provision 幂等供给：DO 块查 pg_roles 后 CREATE ROLE app_<slug> NOLOGIN、CREATE SCHEMA IF NOT EXISTS AUTHORIZATION CURRENT_USER、GRANT USAGE、ALTER DEFAULT PRIVILEGES 新表自动授 SELECT/INSERT/UPDATE/DELETE、既有表补授权、**GRANT app_<slug> TO authenticator**〔B3 注记⑤落实〕、NOTIFY reload config/schema）；internal/modeling/ddl.go（CreateTable/AddColumn/ListTables/DescribeTable/RestExample：表名列名 ^[a-z][a-z0-9_]{0,62}$ 正则、9 类型白名单、1–30 列、default 按类型安全渲染〔数值/布尔严格字面量正则，字符串单引号翻倍+显式转型，jsonb 先 json.Valid〕、自动补 id IDENTITY PK 与 created_at〔显式同名列除外〕、DDL+app_tables 镜像同事务、42P07/23505→CONFLICT、42701→CONFLICT、42P01→NOT_FOUND、审计 model.create_table/add_column）。
+- 挂接：apps.Service 增 SetProvisioner 回调（避免 apps↔modeling 循环依赖），Create 注册成功后供给 schema/角色；供给失败返回 INTERNAL 明示（slug 已占用需管理员介入，M1 不做自动回收）；main.go 装配 modeling.NewEngine(st.Pool, rec).Provision。
+- 验证：`APPDOCK_TEST_DSN=... go test ./internal/modeling -v` ✅ 3/3（供给幂等+schema/role/authenticator 成员资格+SET ROLE 本 schema 读写成功/跨 schema 与 platform 均 42501 拒绝〔双向〕；建表：非法表名×5 含注入/非法列定义×4/31 列/非法默认值/自动列/identity 主键/默认值与 unique 生效/重复 CONFLICT/显式 id 保留/审计×2；增列：成功/重复 CONFLICT/无表 NOT_FOUND/注入 VALIDATION/列表与描述/app 角色写新列/审计×1）；全量回归（-p 1）9 包 50 用例 ✅；`go build/vet` ✅。
+- **端到端（真实二进制+真实 PG，curl）**：管理员首登改密→POST /api/apps 注册 inventory 201→DB 核对 app_inventory schema=1/NOLOGIN 角色=1/authenticator 成员资格=1→审计 app.create ok×1→SIGTERM 优雅退出 ✅。
+- 测试环境备忘：modeling 测试 setup 清理历史 app_% schema/role（DROP SCHEMA CASCADE→DROP OWNED CASCADE→DROP ROLE），保证可重复运行。
+- commit：f6ddcc6、6965438、aa6c692
