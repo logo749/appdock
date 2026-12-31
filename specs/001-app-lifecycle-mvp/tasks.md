@@ -81,9 +81,9 @@
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T027 | 下架/上架与审计页：`internal/apps/service.go`、REST、`web/portal/src/pages/Audit.tsx`（admin） | T024,T011 | 下架即从门户消失、数据保留、可重新上架；审计页可查五类操作 | `go test ./internal/apps -run TestUnpublish -v`；`npm run check` |
+| T027 ✅ | 下架/上架与审计页：`internal/apps/service.go`、REST、`web/portal/src/pages/Audit.tsx`（admin） | T024,T011 | 下架即从门户消失、数据保留、可重新上架；审计页可查五类操作 | `go test ./internal/apps -run TestUnpublish -v`；`npm run check` |
 
-**Checkpoint US6**：下架→列表消失→数据仍在→重新上架；管理员审计页核对记录。
+**Checkpoint US6**：下架→列表消失→数据仍在→重新上架；管理员审计页核对记录。✅ 达成（B20：E2E 下架段实证列表隐藏/版本数据保留/token 门禁收紧/重新上架恢复；审计 action+actor 过滤恰 1 条且操作人已解析；审计页 UI 5 用例通过）。
 
 ## Phase 8: Polish
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026 ✅（US5 Checkpoint 达成）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026 ✅（US5 Checkpoint 达成）→ B20: T027 ✅（US6 Checkpoint 达成）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -249,7 +249,7 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **回滚断言占位**：T025 行原列"回滚"，但 rollback 实现属 T026（B19）；脚本文末留占位注释，T026 补入 v1→v2→rollback v1 ≤10s 断言（时序依赖，非遗漏）。
 - 验证：`make e2e` ✅ **31/31**；`go vet ./...` ✅；全量 Go 回归（-p 1）11 包 ✅（本批无 Go 代码变更，cached）。
 - **US4 Checkpoint（Independent Test）达成**：两个应用各自录数据互不可见（MCP 工具层 FORBIDDEN_APP + 数据 token GRANT 层 403 双重实证）；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验（SC-001 OpenCode 真机部分 T009 豁免，以脚本 MCP 客户端模拟）。
-- 测试踩坑备忘：①PostgREST 根路径匿名返回 **401 PGRST302**（未配 db-anon-role 的预期安全行为），就绪探测须接受任意非 000 响应码而非 curl -f；②就绪探测须带重试循环（PostgREST schema cache 加载约 1s，单次探测竞态）；③建模类型白名单为 **bool**（非 boolean），脚本笔误曾致建表失败连锁 10 项 FAIL——单点根因修复后全绿。
+- 测试踩坑备忘：①PostgREST 根路径匿名返回 **401 PGRST302**（未配 db-anon-role 的预期安全行为），就绪探测须接受任意非 000 响应码而非 curl -f；②就绪探测须带重试循环（PostgREST schema 缓存加载约 1s，单次探测竞态）；③建模类型白名单为 **bool**（非 boolean），脚本笔误曾致建表失败连锁 10 项 FAIL——单点根因修复后全绿。
 - commit：acb510e（scripts/e2e.sh + tmpe2e/truncate.go）
 
 ### B19 / T026（2026-12-31）✅ —— US5 Checkpoint 达成
@@ -262,3 +262,15 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端 `make e2e` ✅ 41/41**（31+回滚段 10）：完整闭环含 US5 回滚实证（真实二进制+真实 PG+真实 PostgREST，静态内容 v1↔v2 秒级切换）。
 - **US5 Checkpoint 达成**：v1→v2→回滚 v1 门户（静态托管）行为恢复；审计 app.rollback 落库可查（DB 计数核验；审计页 UI 属 T027/US6）。SC-004（回滚 ≤10s）实证。
 - commit：bd0a1cd（后端核心：versions.go/release.go/upload.go）、3562792（tools_publish.go/rollback_test.go/e2e.sh）、2222f9d（前端：api.ts/AppVersions.tsx/Publish.test.tsx）
+
+### B20 / T027（2026-12-31）✅ —— US6 Checkpoint 达成
+- 交付（后端状态机）：store/apps.go 增 `SetAppStatus`（RowsAffected=0→ErrNotFound）；apps/service.go 增 `Unpublish`（RequireManage→仅 published 可下架否则 VALIDATION 带当前状态→SetAppStatus→审计 `app.unpublish{from:published}`）与 `Republish`（仅 unpublished 且 CurrentVersion 非 nil，草稿提示"请先发布版本"→审计 `app.republish{version}`）；**数据（schema/表/行）与版本/current 全部不动**，可见性与数据 token 门禁随 status 自动收紧（复用 Get/ListVisible 规则：下架后非 owner/admin 视同不存在）。apps/handlers.go 注册 `POST /api/apps/{slug}/unpublish|publish`（owner/admin，无 body，出参 appView 含 status/owner_name）。
+- 交付（审计 REST，**偏差⑳**）：新建 `internal/auth/audit_handlers.go`——`GET /api/audit`（admin）放 **auth 包**而非 audit 包，因 store→audit 单向依赖（audit 包 import store 会成环），复用 auth 的 requireAdmin/writeError/writeJSON 范式；越权拒绝落 `auth.admin_denied`。参数语义：**action 精确匹配、actor=用户名**（UserByUsername 解析，未知用户名返回空结果 total=0 不报错不泄露存在性）、page≥1 否则 400 VALIDATION_FAILED、**page_size 固定 20**（契约仅约定 page）。出参 {items:[{id,actor_id,actor_name,action,object_type,object_id,result,detail,created_at RFC3339}],page,page_size,total}；actor_name 经 UsernamesByIDs 尽力补全（失败降级空）。main.go 接线 `auth.NewAuditHandlers(st, audit.NewRecorder(st)).Register(router)`。
+- 交付（门户）：api.ts 增 AuditRecord/AuditPage 类型 + `unpublishApp/republishApp`（POST 无 body）+ `listAudit({action,actor,page})`（URLSearchParams，page 仅 >1 携带）；新建 `pages/Audit.tsx`（admin）——操作类型下拉（18 类动作中文标签+action 值）/操作人用户名输入+筛选按钮/记录表（时间/操作人/操作/对象/结果徽章 成功·拒绝·失败/详情 JSON）/分页（共 N 条·第 X/Y 页，上下页边界禁用）；member 访问展示"审计查询失败（需要管理员权限）"且导航无入口。App.tsx 增 /audit 路由 + admin 条件导航"审计日志"。AppVersions.tsx 选中应用增状态行（已上架/已下架/开发中）+ 下架/重新上架按钮（listing mutation，成功提示数据保留/恢复展示，失败 [code] message）。
+- 交付（测试）：新建 internal/apps/unpublish_test.go `TestUnpublish`（publishDirect 存储层直置发布态聚焦状态机；他人 FORBIDDEN_APP/owner 下架/表元数据+版本+current 保留/bob Get NOT_FOUND+列表隐藏/owner+admin 仍可见/重复下架·草稿下架·草稿上架·已上架再上架均 VALIDATION/重新上架全员恢复/admin 下架他人应用/REST 403·401·200 出参·404/审计 member 403·匿名 401·admin 200·action 过滤·actor+action 恰 2 条·ghost 空·page=0 400/审计计数 unpublish ok×3 republish ok×2）；service_test.go 夹具增注册审计路由。门户新建 Audit.test.tsx 5 用例 + Publish.test.tsx 增下架/上架 2 用例（独立 listingFetch mock，不动 baseFetch 既有断言）。
+- 交付（E2E）：scripts/e2e.sh 回滚段后、优雅退出前增 **T027 段 11 断言**：owner 下架 200 status=unpublished→他人列表消失→owner 仍可见→版本数据保留→非 owner 换发数据 token 404（门禁收紧）→重新上架 200 published→他人列表恢复→member 审计 403→匿名 401→admin action=app.unpublish&actor=e2edev1 过滤恰 1 条且 actor_name 已解析→page=0 400。
+- 验证：`go test ./internal/apps -run TestUnpublish -v` ✅；门户 `npm run check` ✅（tsc+vitest **36/36**〔29+审计 5+下架上架 2〕+build）；gofmt/go vet ✅；全量 Go 回归（-p 1）11 包 ✅；make build ✅。
+- **端到端 `make e2e` ✅ 52/52**（41+T027 段 11）：US6 全链路实证（真实二进制+真实 PG+真实 PostgREST）。
+- **US6 Checkpoint 达成**：下架→列表消失→数据仍在→重新上架恢复；管理员审计 REST+页面可查登录/建模/发布/回滚/下架五类操作（action 全集 18 类）。FR-010/011 覆盖闭环。
+- 实现备忘：actor+action=app.republish 过滤断言为 **2 条**（shop-app 服务层 + rest-app REST 均 alice 操作），初写 1 条已修正；审计 handler 依赖方向约束见偏差⑳。
+- commit：1ce09a3（后端核心：store/apps.go、apps/service.go、apps/handlers.go、auth/audit_handlers.go、main.go）、20d8792（service_test.go/unpublish_test.go）、2cb86c4（e2e.sh）、3020225（前端：api.ts/Audit.tsx/App.tsx/AppVersions.tsx）、4914694（Audit.test.tsx/Publish.test.tsx）
