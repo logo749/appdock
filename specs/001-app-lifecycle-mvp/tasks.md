@@ -52,8 +52,8 @@
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T019 | 上传通道：`internal/publish/upload.go`（upload_sessions、一次性 URL/token、≤50MB）、REST `POST /api/uploads`（网页 multipart）与 MCP create_upload | T013 | 超限 413；token 一次性/过期拒绝；两通道共用 Service | `go test ./internal/publish -run TestUpload -v` |
-| T020 | 发布校验：`internal/publish/validate.go`（app.json 契约、入口存在、tables⊆本应用、zip-slip/软链防护） | T019 | contracts/app-manifest.md 全部非法用例 100% 拒绝且带原因（SC-007） | `go test ./internal/publish -run TestValidate -v` |
+| T019 ✅ | 上传通道：`internal/publish/upload.go`（upload_sessions、一次性 URL/token、≤50MB）、REST `POST /api/uploads`（网页 multipart）与 MCP create_upload | T013 | 超限 413；token 一次性/过期拒绝；两通道共用 Service | `go test ./internal/publish -run TestUpload -v` |
+| T020 ✅ | 发布校验：`internal/publish/validate.go`（app.json 契约、入口存在、tables⊆本应用、zip-slip/软链防护） | T019 | contracts/app-manifest.md 全部非法用例 100% 拒绝且带原因（SC-007） | `go test ./internal/publish -run TestValidate -v` |
 | T021 | 发布落位：`internal/publish/release.go`（临时目录→原子 rename→versions 表→软链切换→NOTIFY；每应用互斥）、MCP publish_app | T020 | 并发发布串行；中断不破坏 current；发布 ≤60s 生效（SC-002） | `go test ./internal/publish -run TestRelease -v` |
 | T022 | 应用静态托管：`internal/web/router.go`（`/apps/<slug>/` → current 软链，缓存策略） | T021 | 发布后 URL 可访问；回滚后内容切换；路径穿越拒绝 | `go test ./internal/web -run TestAppStatic -v` |
 | T023 | 门户发布页：`web/portal/src/pages/{AppUpload,AppVersions}.tsx`（拖拽上传、版本历史展示） | T021,T012 | 网页通道发布成功；与 MCP 通道同包结果一致（US3 场景 2） | `cd web/portal && npm run check`；手动双通道对照 |
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -207,3 +207,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **US2 Checkpoint（Independent Test）达成**：全新账号下载接入包→Agent（脚本 MCP 客户端模拟，T009 豁免）连接→建应用建表→基于模板页面→本地预览 CRUD 全链路打通。对应 US2 全场景、SC-001 前半程。
 - 测试踩坑备忘：①模板 vite base=/apps/<slug>/，根路径 / 返回 302，就绪探测须打 base 路径；②骨架版 SDK Profile 头缺 app_ 前缀属隐性缺陷，单测断言随修正更新。
 - commit：3c8020d（SDK+10用例）、fc16cc5（示例页+4用例+app.json+vite env）
+
+### B14 / T019+T020（2026-12-31）✅
+- 交付（T019 上传通道）：internal/store/uploads.go（UploadSession CRUD + **ClaimUploadSession 原子核销**：UPDATE … WHERE token_hash 匹配 AND used_at IS NULL AND expires_at>now() RETURNING，一次性/并发重放安全；ListTableNames 读 app_tables 镜像供 tables 归属校验）；internal/publish/upload.go（Service：CreateUpload 门禁 RequireManage〔owner/admin〕+ size 1..52428800 + 15min TTL + token=32字节 crypto/rand hex 库存 SHA-256 + curl_example；PUT /api/uploads/{id}/raw?token= 公开路由〔一次性 token 鉴权〕，声明 size_bytes 即 MaxBytesReader 上限防超量写盘，核销失败分类 404/401/409/410；POST /api/uploads 会话鉴权 multipart(file+app)，暂存 dataDir/uploads/<id>.zip，release 未挂接时 503 UNAVAILABLE〔T021 挂接后同步发布〕；SetReleaser 钩子 + ReleaseResult 出参类型）；internal/mcpserver/tools_publish.go（create_upload 工具，RegisterPublishTools）；config 新增 APPDOCK_PUBLIC_URL（可选，http(s) 校验）；audit 新增 upload.create；main 接线 pubSvc。
+- 交付（T020 发布校验）：internal/publish/validate.go——ValidateZip(zipPath, app, ownedTables)：文件 ≤50MB→PAYLOAD_TOO_LARGE；zip 条目安全（绝对路径/盘符/.. 穿越/软链/非常规→ZIP_UNSAFE_ENTRY）；app.json 缺失/非法 JSON/超 1MB→MANIFEST_INVALID；name≠slug→MANIFEST_APP_MISMATCH；displayName 1–40、semver 正则、entry 默认 index.html 且须 .html 并在包内（否则 ENTRY_MISSING）、description≤200、icon svg/png≤100KB 且在包内；tables⊆本应用已建表（否则 TABLE_NOT_OWNED 列出越权表名）。错误统一 *apps.Error，两通道共用（FR-008）。
+- **契约偏差记录⑮（upload_url 绝对化）**：MCP 工具 handler 无 HTTP Host 上下文，无法无条件返回绝对 URL。实现：配置 APPDOCK_PUBLIC_URL 时 upload_url/curl_example 为绝对 URL（推荐部署配置）；未配置时为相对路径（以平台地址为基，curl_example 同相对路径，Agent 按 mcp-config 的 url 基址拼接）。语义与契约"可直接 PUT"一致，绝对化依赖部署配置；install.sh（T029）将默认写入该 env。
+- 验证：`go test ./internal/publish -run 'TestUpload|TestValidate' -v` ✅（TestUpload 集成：会话出参/15min/门禁 VALIDATION/PAYLOAD_TOO_LARGE/FORBIDDEN_APP/NOT_FOUND/admin 代传、raw 直传 200+暂存字节一致、复用 409/错 token 401/缺 token 401/未知 404/过期 410/超声明 413、multipart 匿名 401/他人 403/缺 file 400/未挂 release 503+暂存落盘；TestValidate 16 非法用例逐码断言+合法最小/全字段包+超 50MB 随机数据包+缺文件，SC-007 全覆盖）；全量 Go 回归（-p 1）11 包 ✅（store TestPreConfig 清场补 upload_sessions 外键依赖）；build/vet/gofmt ✅。
+- **端到端（真实二进制 18092+真实 PG+APPDOCK_PUBLIC_URL）19/19 ✅**：health→admin 首登改密→建号 pubdev→登录改密→签发 key→MCP create_app e2e-pub→create_table todos→python zipfile 造合法包（app.json tables=["todos"]+index.html）→create_upload 绝对 URL/15min/curl_example→curl PUT 直传 200 received+字节一致→复用 409→错 token 401→size=0 VALIDATION→52428801 PAYLOAD_TOO_LARGE→第二成员 key create_upload 他人应用 FORBIDDEN_APP→multipart 503 UNAVAILABLE（暂存成功，release 待 T021）→multipart 匿名 401。登录共 3 次（限速内）。
+- 测试踩坑备忘：①store.CreateUser 返回 store.User（取 .ID）；②web.NewRouter 需非 nil Config（PostgRESTURL 反代装配）；③新建用户 must_change_password 默认 TRUE，受保护路由测试须先清位；④共享 PG 下 store TestPreConfig 事务清 apps 前须先清 upload_sessions（新外键）。
+- commit：e963dc2（T019 核心：store/publish/mcp/config/audit/main）、36dae25（T020 校验+全部测试+store 清场修正）
