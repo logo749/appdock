@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# AppDock E2E 完整闭环（T025 US4 + T026 US5 回滚）。
+# AppDock E2E 完整闭环（T025 US4 + T026 US5 回滚 + T027 US6 下架/审计）。
 # 流程：构建→清场→起 PostgREST+appdock→建号登录→双用户双应用→建表→MCP 上传发布→
 #       门户列表元信息→静态托管→MCP 数据 CRUD→数据 token /rest CRUD→跨应用拒绝→
-#       网页通道发布→SPA/bundle→回滚闭环（MCP+REST，v1→v2→v1→v2）→优雅退出。
+#       网页通道发布→SPA/bundle→回滚闭环（MCP+REST，v1→v2→v1→v2）→
+#       下架/重新上架+审计查询→优雅退出。
 # 前置：开发机 PG 在跑（APPDOCK_TEST_DSN）、offline/postgrest 物料、Go、python3、curl。
 # 注意：登录限速 5 次/分钟/IP，本脚本登录 3 次；连续两次运行请间隔 ≥1 分钟。
 set -u
@@ -236,6 +237,48 @@ curl -s "$BASE/apps/e2e-loop-a/" | grep -q "E2E-LOOP-A-V2" && ok "REST 回滚后
 N=$(find "$DATA/uploads" -name '*.zip' 2>/dev/null | wc -l)
 [ "$N" = "0" ] && ok "回滚段暂存零残留" || bad "回滚段暂存残留" "$N"
 
+# ---- T027 下架/重新上架 + 审计（US6：数据保留、可见性收紧、审计可查）----
+CODE=$(curl -s -o "$DATA/unpub.json" -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/unpublish" -H "Authorization: Bearer $T1")
+[ "$CODE" = "200" ] && [ "$(jget "['status']" < "$DATA/unpub.json")" = "unpublished" ] && ok "owner 下架 A 200 status=unpublished" || bad "下架 A" "$CODE $(cat "$DATA/unpub.json")"
+L=$(curl -s "$BASE/api/apps" -H "Authorization: Bearer $T2")
+echo "$L" | python3 -c "
+import sys,json
+apps=json.load(sys.stdin)['apps']
+assert not any(x['slug']=='e2e-loop-a' for x in apps), apps
+" && ok "下架后他人列表不再展示 A" || bad "下架可见性" "$L"
+L=$(curl -s "$BASE/api/apps?mine=1" -H "Authorization: Bearer $T1")
+echo "$L" | python3 -c "
+import sys,json
+apps=json.load(sys.stdin)['apps']
+assert any(x['slug']=='e2e-loop-a' and x['status']=='unpublished' for x in apps), apps
+" && ok "owner 仍可见已下架 A" || bad "owner 可见性" "$L"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/apps/e2e-loop-a/versions" -H "Authorization: Bearer $T1")
+[ "$CODE" = "200" ] && ok "下架后版本数据保留" || bad "版本保留" "$CODE"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/token" -H "Authorization: Bearer $T2")
+[ "$CODE" = "404" ] && ok "下架后非 owner 换发数据 token 404（门禁收紧）" || bad "下架 token 门禁" "$CODE"
+CODE=$(curl -s -o "$DATA/repub.json" -w '%{http_code}' -X POST "$BASE/api/apps/e2e-loop-a/publish" -H "Authorization: Bearer $T1")
+[ "$CODE" = "200" ] && [ "$(jget "['status']" < "$DATA/repub.json")" = "published" ] && ok "重新上架 A 200 status=published" || bad "上架 A" "$CODE $(cat "$DATA/repub.json")"
+L=$(curl -s "$BASE/api/apps" -H "Authorization: Bearer $T2")
+echo "$L" | python3 -c "
+import sys,json
+apps=json.load(sys.stdin)['apps']
+assert any(x['slug']=='e2e-loop-a' for x in apps), apps
+" && ok "重新上架后他人列表恢复 A" || bad "上架可见性" "$L"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/audit" -H "Authorization: Bearer $T1")
+[ "$CODE" = "403" ] && ok "member 查审计 403" || bad "审计 member" "$CODE"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/audit")
+[ "$CODE" = "401" ] && ok "匿名查审计 401" || bad "审计匿名" "$CODE"
+A=$(curl -s "$BASE/api/audit?action=app.unpublish&actor=e2edev1" -H "Authorization: Bearer $TA")
+echo "$A" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+assert d['total']==1, d
+r=d['items'][0]
+assert r['action']=='app.unpublish' and r['actor_name']=='e2edev1' and r['result']=='ok' and r['object_id']=='e2e-loop-a', r
+" && ok "admin 审计 action+actor 过滤：下架记录恰 1 条且操作人已解析" || bad "审计过滤" "$A"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/audit?page=0" -H "Authorization: Bearer $TA")
+[ "$CODE" = "400" ] && ok "审计 page=0 返回 400" || bad "审计 page=0" "$CODE"
+
 # ---- 优雅退出 ----
 kill -TERM "$ADK_PID"
 wait "$ADK_PID"; RC=$?
@@ -245,4 +288,4 @@ ADK_PID=""
 echo "=============================="
 echo "[e2e] PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = "0" ] || exit 1
-echo "[e2e] 完整闭环通过（US4：两应用各自录数互不可见；US5：回滚秒级生效）"
+echo "[e2e] 完整闭环通过（US4：两应用各自录数互不可见；US5：回滚秒级生效；US6：下架数据保留+审计可查）"
