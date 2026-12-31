@@ -89,7 +89,7 @@
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T028 [P] | get_logs 工具与磁盘水位：`mcpserver/tools_debug.go`、`internal/publish/disk.go`（告警阈值、发布明示告警） | T021 | 本人应用发布日志可查；水位告警触发用例通过 | `go test ./internal/mcpserver ./internal/publish -run TestLogs\|TestDisk -v` |
+| T028 ✅ | get_logs 工具与磁盘水位：`mcpserver/tools_debug.go`、`internal/publish/disk.go`（告警阈值、发布明示告警） | T021 | 本人应用发布日志可查；水位告警触发用例通过 | `go test ./internal/mcpserver ./internal/publish -run TestLogs\|TestDisk -v` |
 | T029 [P] | 离线安装定稿：`deploy/install.sh`（initdb+迁移+起服务+初始管理员）、`deploy/offline-manifest.md`、`docs/quickstart.md` | T004,T005 | 干净目录演练全流程成功（模拟断网：物料本地化） | `bash -n deploy/install.sh`；干净目录安装演练 |
 | T030 | 全量验收与回写：`docs/verification/m1-acceptance.md`（SC-001~007 逐条证据）、spec/plan 状态回写 | T009–T029 | 7 条 SC 全过或残留项明示（T009 豁免已记录）；Converge 完成 | `make e2e` + 验收清单人工核对 |
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026 ✅（US5 Checkpoint 达成）→ B20: T027 ✅（US6 Checkpoint 达成）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026 ✅（US5 Checkpoint 达成）→ B20: T027 ✅（US6 Checkpoint 达成）→ B21: T028 ✅ + T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -249,7 +249,7 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **回滚断言占位**：T025 行原列"回滚"，但 rollback 实现属 T026（B19）；脚本文末留占位注释，T026 补入 v1→v2→rollback v1 ≤10s 断言（时序依赖，非遗漏）。
 - 验证：`make e2e` ✅ **31/31**；`go vet ./...` ✅；全量 Go 回归（-p 1）11 包 ✅（本批无 Go 代码变更，cached）。
 - **US4 Checkpoint（Independent Test）达成**：两个应用各自录数据互不可见（MCP 工具层 FORBIDDEN_APP + 数据 token GRANT 层 403 双重实证）；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验（SC-001 OpenCode 真机部分 T009 豁免，以脚本 MCP 客户端模拟）。
-- 测试踩坑备忘：①PostgREST 根路径匿名返回 **401 PGRST302**（未配 db-anon-role 的预期安全行为），就绪探测须接受任意非 000 响应码而非 curl -f；②就绪探测须带重试循环（PostgREST schema 缓存加载约 1s，单次探测竞态）；③建模类型白名单为 **bool**（非 boolean），脚本笔误曾致建表失败连锁 10 项 FAIL——单点根因修复后全绿。
+- 测试踩坑备忘：①PostgREST 根路径匿名返回 **401 PGRST302**（未配 db-anon-role 的预期安全行为），就绪探测须接受任意非 000 响应码而非 curl -f；②就绪探测须带重试循环（PostgREST schema cache 加载约 1s，单次探测竞态）；③建模类型白名单为 **bool**（非 boolean），脚本笔误曾致建表失败连锁 10 项 FAIL——单点根因修复后全绿。
 - commit：acb510e（scripts/e2e.sh + tmpe2e/truncate.go）
 
 ### B19 / T026（2026-12-31）✅ —— US5 Checkpoint 达成
@@ -274,3 +274,14 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **US6 Checkpoint 达成**：下架→列表消失→数据仍在→重新上架恢复；管理员审计 REST+页面可查登录/建模/发布/回滚/下架五类操作（action 全集 18 类）。FR-010/011 覆盖闭环。
 - 实现备忘：actor+action=app.republish 过滤断言为 **2 条**（shop-app 服务层 + rest-app REST 均 alice 操作），初写 1 条已修正；审计 handler 依赖方向约束见偏差⑳。
 - commit：1ce09a3（后端核心：store/apps.go、apps/service.go、apps/handlers.go、auth/audit_handlers.go、main.go）、20d8792（service_test.go/unpublish_test.go）、2cb86c4（e2e.sh）、3020225（前端：api.ts/Audit.tsx/App.tsx/AppVersions.tsx）、4914694（Audit.test.tsx/Publish.test.tsx）
+
+### B21 / T028（2026-12-31）✅ —— get_logs + 磁盘水位
+- 交付（磁盘水位）：新建 `internal/publish/disk.go`——`DiskWarnPct=90`（告警阈值常量）、`DiskUsagePct(dir)`（syscall.Statfs，(Blocks-Bfree)/Blocks×100；**目录未创建时向上取最近存在祖先**，不可测返回 -1 降级）、`diskWarning(pct,threshold)` 纯函数（低于阈值/不可测返回空）。Service 增私有 `warnPct` 字段（NewService 默认 DiskWarnPct，同包测试可注入强制触发）。Release 尾部：水位超阈值时 **ReleaseResult 增 `disk_warning` 字段（omitempty，契约扩展㉑）明示告警不静默失败** + slog.Warn + 追加一条审计 `app.publish{version,disk_warning}`（发布本身仍成功，current 已切换）。
+- 交付（存储）：store/audit.go 增 `ListAppAudit(ctx,slugs,limit)`——object_type='app' AND object_id=ANY(slugs) AND action IN (app.publish/app.rollback/app.unpublish/app.republish)，新→旧 limit 截断；空 slugs 直接返回空（发布失败/校验失败在 T021 起即以 app.publish result=error 落审计，故 publish 日志直接复用审计表，无需新日志表）。
+- 交付（MCP debug 组）：新建 `internal/mcpserver/tools_debug.go`——`get_logs {app?,kind,limit?}`：kind=publish 指定 app 走 RequireManage（他人 FORBIDDEN_APP），省略时 member 聚合 ListMine、admin 聚合 ListVisible；审计 result→level 映射 ok→info/denied→warn/error→error，detail 合并 `app` 字段；kind=server 仅 admin（否则 FORBIDDEN），取 **LogRing 环形缓冲**（NewLogRing(500)，mutex 保护，新→旧 Snapshot）；limit 默认 50、>200 或 <0 VALIDATION；kind 非法 VALIDATION。运行日志采集：`RingHandler` 实现 slog.Handler（Handle 时 Push {ts,level,event,detail=attrs} 后透传下游 JSONHandler；WithAttrs/WithGroup 包装保持 ring 共享）。
+- 交付（health + main 接线）：web.Deps 增 `DiskUsage func() float64`（**依赖注入避免 web→publish 反向依赖**，publish 已 import web）；handleHealth 出参增 `disk_usage_pct`（保留 1 位小数，不可测/未注入时省略字段不影响存活判定，契约 rest-api.md）。main.go：logRing=NewLogRing(500) + slog.SetDefault(RingHandler(JSONHandler)) + RegisterDebugTools(appSvc,st,logRing) + deps.DiskUsage=DiskUsagePct(cfg.DataDir)。
+- 交付（Skill/E2E）：skill/SKILL.md 工作流增第 8 步"排障"（get_logs 速查 + disk_warning 语义）；scripts/e2e.sh T027 段后增 **T028 段 5 断言**：get_logs publish A 含 app.publish+app.rollback 且条目结构符合契约→他人应用 FORBIDDEN_APP→member 查 server FORBIDDEN→非法 kind VALIDATION→health 含 disk_usage_pct∈[0,100)。
+- 验证：`go test ./internal/publish ./internal/mcpserver -run 'TestDisk|TestLogs' -v` ✅ 3/3——TestDisk（阈值纯函数 4 例+Statfs 实测+未创建目录祖先回退）；TestDiskWarningOnRelease（warnPct=101 无告警 / warnPct=0 强制触发：发布成功+disk_warning 非空+审计 detail 落库）；TestLogs（进程内 MCP 双连接 member/admin：指定 app 新→旧+级别映射+detail.app、省略 app 仅本人聚合、limit=1 生效、limit=201/非法 kind VALIDATION、他人应用 FORBIDDEN_APP、member server FORBIDDEN、admin server 取环形缓冲新→旧、admin 可查他人应用）。gofmt/go vet ✅；make build ✅；全量 Go 回归（-p 1）11 包 ✅。
+- **端到端 `make e2e` ✅ 57/57**（52+T028 段 5）。
+- 实现备忘/偏差㉑：①publish 出参增 `disk_warning` 为契约扩展（原契约仅 {version,semver,url,published_at}），按连续执行授权处理并在此注记；②server 日志为**进程内环形缓冲 500 条**（重启即清空，M1 不落盘——持久化日志属运维面 journald 职责）；③RingHandler.WithAttrs 预设 attrs 不进 ring detail（main 仅用根 logger，无实际影响）；④go-sdk jsonschema tag 不允许 `WORD=` 开头片段（"publish=..." 触发 AddTool panic），工具入参描述改用"publish（...）或 server（...）"措辞——**后续新工具 tag 内避免等号赋值式写法**。
+- commit：326ade1（disk.go/upload.go/release.go/store/audit.go）、a3a81d8（tools_debug.go/tools_debug_test.go/disk_test.go）、9e5a1c8（router.go/main.go）、e6af39d（e2e.sh/SKILL.md）
