@@ -7,7 +7,7 @@
 
 ### Phase A: Foundational（共享通道重构）
 
-- [ ] **T001** [Foundation] 抽取 internal/datax 共享通道
+- [x] **T001** [Foundation] 抽取 internal/datax 共享通道
   - 目标文件：新增 `internal/datax/channel.go`、`internal/datax/channel_test.go`；修改 `internal/mcpserver/tools_data.go`（委托 datax，保留薄别名）
   - 前置依赖：无
   - 完成标准：pgrstCall/renderFilter/pgrstError/filterArg/列名正则迁入 datax 并导出；新增 WithCount 选项（Prefer count=exact + Content-Range 解析）；MCP 工具入参/出参/错误文案零变化
@@ -15,17 +15,17 @@
 
 ### Phase B: US1 数据浏览（后端）
 
-- [ ] **T002** [US1] store.ListAllApps（admin 全量应用清单）
+- [x] **T002** [US1] ~~store.ListAllApps（admin 全量应用清单）~~ **已取消**（B2 发现 store.ListVisibleApps(admin=true) 已返回全量、ListMyApps 返回本人全部状态，无需新增；见执行记录偏差①）
   - 目标文件：`internal/store/apps.go`（+ListAllApps）、`internal/store/apps_test.go`（若存在则追加，否则并入 T003 测试覆盖）
   - 前置依赖：无（可与 T001 并行）
   - 完成标准：返回全部应用（含 draft/unpublished），按创建时间倒序
   - 验证：`go test -p 1 -count=1 ./internal/store/`
-- [ ] **T003** [US1] dataapi 只读四端点（apps/tables/schema/records）
+- [x] **T003** [US1] dataapi 只读四端点（apps/tables/schema/records）
   - 目标文件：新增 `internal/dataapi/handlers.go`、`internal/dataapi/service.go`、`internal/dataapi/handlers_test.go`
   - 前置依赖：T001、T002
   - 完成标准：契约四端点实现；RequireManage 门禁；limit 枚举/offset/filter 三参数同缺同现/op 与列类型匹配校验；records 固定 id.desc + count=exact；权限矩阵测试（member 403、他人 owner 403、admin 全通、未认证 401）
   - 验证：`go test -p 1 -count=1 ./internal/dataapi/`
-- [ ] **T004** [US1] main.go 装配 + e2e M2 只读断言组
+- [x] **T004** [US1] main.go 装配 + e2e M2 只读断言组
   - 目标文件：`cmd/appdock/main.go`、`scripts/e2e.sh`
   - 前置依赖：T003
   - 完成标准：dataapi 挂到 Router（svc/engine/issuer/postgrestURL/recorder）；e2e 新增：owner 网页 API 列表/表计数/结构/分页过滤命中、member 直连 403、他人 owner 403；既有 57 断言不回归
@@ -33,12 +33,12 @@
 
 ### Phase C: US2 单条删除（后端）
 
-- [ ] **T005** [US2] dataapi DELETE + 审计
+- [x] **T005** [US2] dataapi DELETE + 审计
   - 目标文件：`internal/dataapi/handlers.go`、`internal/dataapi/service.go`、`internal/dataapi/handlers_test.go`
   - 前置依赖：T003
   - 完成标准：主键正整数校验；affected=0→404"记录不存在"；成功/失败均写审计 data.delete（detail 含 id/app/table，失败带 reason）；测试覆盖删除成功、重复删除 404、member 403、审计落库断言
   - 验证：`go test -p 1 -count=1 ./internal/dataapi/`
-- [ ] **T006** [US2] e2e 删除链路断言
+- [x] **T006** [US2] e2e 删除链路断言
   - 目标文件：`scripts/e2e.sh`
   - 前置依赖：T004、T005
   - 完成标准：e2e 新增：网页删除→affected=1→审计含 data.delete→应用 /rest 查询该行消失（US2.5）→重复删除 404
@@ -92,4 +92,19 @@
 
 ## 执行记录
 
-（随批次追加）
+### B1（T001）datax 抽取 — 完成
+- 变更：新增 internal/datax/channel.go（导出 Call/RenderFilter/PgrstError/Filter/ColRe，新增 WithCount：Prefer 追加 count=exact + Content-Range 解析 total，无头时 -1）；mcpserver/tools_data.go 改薄别名委托（MCP 不启用 WithCount，行为零变化）；channel_test.go 覆盖过滤渲染/头契约/count/PGRST205 退避重试。
+- 验证：go build ./... && go vet ./... && go test -p 1 -count=1 ./internal/datax/ ./internal/mcpserver/ 全绿。
+- 推送：5843302（channel.go+tools_data.go）、4e7f5f5（channel_test.go 补推）；raw cmp 三文件字节一致。
+
+### B2（T003+T005，T002 取消）dataapi 五端点 — 完成
+- 变更：新增 internal/dataapi/{service.go,handlers.go,handlers_test.go}；五端点挂 rt.API（会话鉴权）+RequireManage（owner/admin）；records 固定 id.desc、limit 枚举 20/50/100、filter 三参数同缺同现、like 仅 text 渲染 *value*、eq 按列类型校验（bool/int/bigint/numeric，jsonb 拒绝）；DELETE 仅正整数主键，affected=0→404"记录不存在"；成功/失败/越权均写审计 data.delete（audit.go +ActionDataDelete）。
+- **偏差①（T002 取消）**：store.ListVisibleApps(ctx,uid,isAdmin=true) 已返回全量（ORDER BY id），ListMyApps 返回本人全部状态含 draft/unpublished；dataapi 直接复用，未新增 store.ListAllApps。
+- **偏差②（plan 未预见）**：PostgREST count=exact 返回 206 Partial Content 而非 200；Tables/Records 状态判断接受 200/206。
+- 验证：go test -p 1 -count=1 ./internal/dataapi/ ./internal/mcpserver/ ./internal/datax/ ./internal/store/ ./internal/apps/ ./internal/auth/ 全绿（含权限矩阵：member 403/他人 owner 403/admin 全通/匿名 401；删除成功/重复 404/审计落库）。
+- 推送：2076514（service+handlers）、75ad485（test+audit）；raw cmp 四文件字节一致。
+
+### B3（T004+T006）装配 + e2e M2 断言组 — 完成
+- 变更：cmd/appdock/main.go 装配 dataapi.RegisterREST（appSvc/eng/issuer/recorder/PostgRESTURL，eng 提升至 if st!=nil 块）；scripts/e2e.sh 追加 M2 断言组 19 条（apps 可见性 owner/admin、tables 计数、403/401 门禁、schema 自动列、records 默认序+total、like/bool-eq 过滤、limit 非枚举 400、admin 浏览、SPA /data 回退、插入待删行、他人删除 403、owner 删除 affected=1、重复删除 404、/rest 该行消失 US2.5、审计 data.delete ok+error 各 1、删除后计数回 1）。
+- 验证：make e2e **PASS=76 FAIL=0**（M1 基线 57 + M2 19，零回归）；bash -n 语法通过。
+- 推送：9144c24（main.go）、28ff960（e2e.sh；首次 a4ed33b 内容与磁盘漂移，已按磁盘真实版本重推覆盖）；main.go raw cmp 一致，e2e.sh 补末尾换行后 git hash-object=6a6c6833 与远端 blob 一致。
