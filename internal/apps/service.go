@@ -31,13 +31,19 @@ func errf(code, message string) *Error { return &Error{Code: code, Message: mess
 
 // Service 应用注册服务。
 type Service struct {
-	st    *store.Store
-	audit *audit.Recorder
+	st        *store.Store
+	audit     *audit.Recorder
+	provision func(ctx context.Context, slug string) error // T014 建模引擎供给（回调注入避免循环依赖）
 }
 
 // NewService 装配服务（audit 可为 nil）。
 func NewService(st *store.Store, rec *audit.Recorder) *Service {
 	return &Service{st: st, audit: rec}
+}
+
+// SetProvisioner 挂接 schema/角色供给（main 装配 modeling.Engine.Provision）。
+func (s *Service) SetProvisioner(fn func(ctx context.Context, slug string) error) {
+	s.provision = fn
 }
 
 // IsAdmin 按 DB 角色判定管理员（JWT role 仅承载 portal/app_<slug> 语义）。
@@ -46,8 +52,7 @@ func (s *Service) IsAdmin(ctx context.Context, userID int64) bool {
 	return err == nil && u.Role == "admin"
 }
 
-// Create 注册应用（归属创建者，status=draft）。
-// schema/角色供给由建模引擎在 T014 挂接（plan D3）；本任务仅注册元数据。
+// Create 注册应用（归属创建者，status=draft），随后供给 app_<slug> schema+角色（T014 挂接）。
 func (s *Service) Create(ctx context.Context, userID int64, slug, displayName, description string) (store.App, error) {
 	switch {
 	case !slugRe.MatchString(slug):
@@ -66,6 +71,12 @@ func (s *Service) Create(ctx context.Context, userID int64, slug, displayName, d
 	}
 	if err != nil {
 		return store.App{}, err
+	}
+	if s.provision != nil {
+		if err := s.provision(ctx, slug); err != nil {
+			// 注册已成功但供给失败：明示错误，slug 已占用需管理员介入（M1 不做自动回收）
+			return store.App{}, errf("INTERNAL", "应用已注册但数据 schema 供给失败，请联系管理员："+err.Error())
+		}
 	}
 	s.audit.Record(ctx, audit.Entry{
 		ActorID: audit.ActorPtr(userID), Action: audit.ActionAppCreate, ObjectType: "app",

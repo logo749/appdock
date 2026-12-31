@@ -16,6 +16,7 @@ import (
 	"github.com/logo749/appdock/internal/auth"
 	"github.com/logo749/appdock/internal/config"
 	"github.com/logo749/appdock/internal/mcpserver"
+	"github.com/logo749/appdock/internal/modeling"
 	"github.com/logo749/appdock/internal/store"
 	"github.com/logo749/appdock/internal/web"
 )
@@ -90,7 +91,9 @@ func main() {
 	}
 	var appSvc *apps.Service
 	if st != nil {
-		appSvc = apps.NewService(st, audit.NewRecorder(st))
+		rec := audit.NewRecorder(st)
+		appSvc = apps.NewService(st, rec)
+		appSvc.SetProvisioner(modeling.NewEngine(st.Pool, rec).Provision)
 		mcpSrv.RegisterAppTools(appSvc)
 	}
 	deps.MCP = mcpSrv.Handler()
