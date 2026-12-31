@@ -9,6 +9,7 @@ import AppVersions from "@/pages/AppVersions"
 import AppView from "@/pages/AppView"
 import Audit from "@/pages/Audit"
 import ChangePassword from "@/pages/ChangePassword"
+import Data from "@/pages/Data"
 import Home from "@/pages/Home"
 import Keys from "@/pages/Keys"
 import Login from "@/pages/Login"
@@ -33,6 +34,14 @@ function RequireSession({ children }: { children: ReactNode }) {
 function Layout({ user, children }: { user: Me; children: ReactNode }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  // 002：数据管理入口仅 admin 或拥有可管理应用的成员可见（与 Data 页共享缓存键）。
+  const dataApps = useQuery({
+    queryKey: ["data-apps"],
+    queryFn: api.listDataApps,
+    enabled: user.role !== "admin",
+    retry: false,
+  })
+  const showDataNav = user.role === "admin" || (dataApps.data?.items.length ?? 0) > 0
   const logout = () => {
     clearToken()
     queryClient.clear()
@@ -55,6 +64,11 @@ function Layout({ user, children }: { user: Me; children: ReactNode }) {
               <Link className="hover:underline" to="/versions">
                 版本历史
               </Link>
+              {showDataNav && (
+                <Link className="hover:underline" to="/data">
+                  数据管理
+                </Link>
+              )}
               <Link className="hover:underline" to="/keys">
                 接入凭据
               </Link>
@@ -118,6 +132,14 @@ export default function App() {
         element={
           <RequireSession>
             <AppVersions />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/data"
+        element={
+          <RequireSession>
+            <Data />
           </RequireSession>
         }
       />

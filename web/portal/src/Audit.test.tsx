@@ -127,4 +127,16 @@ describe("审计日志页（T027）", () => {
     expect(await screen.findByText("审计查询失败（需要管理员权限）。")).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "审计日志" })).not.toBeInTheDocument()
   })
+
+  it("002：action 下拉含数据删除选项，选中触发 data.delete 查询", async () => {
+    const fetchMock = auditFetch(adminMe)
+    vi.stubGlobal("fetch", fetchMock)
+    renderApp("/audit")
+    await screen.findByText("alice")
+    expect(screen.getByRole("option", { name: "数据删除（data.delete）" })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("操作类型"), { target: { value: "data.delete" } })
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([u]) => String(u).includes("action=data.delete"))).toBe(true)
+    })
+  })
 })

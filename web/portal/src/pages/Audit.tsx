@@ -26,6 +26,7 @@ const ACTION_OPTIONS: { value: string; label: string }[] = [
   { value: "key.create", label: "签发凭据" },
   { value: "key.revoke", label: "吊销凭据" },
   { value: "skillpack.download", label: "下载接入包" },
+  { value: "data.delete", label: "数据删除" },
 ]
 
 function resultBadge(result: string) {
