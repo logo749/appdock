@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/logo749/appdock/internal/apps"
 	"github.com/logo749/appdock/internal/audit"
 	"github.com/logo749/appdock/internal/auth"
 	"github.com/logo749/appdock/internal/config"
@@ -81,15 +82,22 @@ func main() {
 	}
 
 	// MCP：API Key 存储鉴权在 T017 接入；此前 /mcp 鉴权返回 503。
-	mcpHandler := mcpserver.New(nil, version).Handler()
+	mcpSrv := mcpserver.New(nil, version)
 
-	deps := web.Deps{Config: cfg, Issuer: issuer, Version: version, MCP: mcpHandler}
+	deps := web.Deps{Config: cfg, Issuer: issuer, Version: version}
 	if st != nil {
 		deps.Users = st
 	}
+	var appSvc *apps.Service
+	if st != nil {
+		appSvc = apps.NewService(st, audit.NewRecorder(st))
+		mcpSrv.RegisterAppTools(appSvc)
+	}
+	deps.MCP = mcpSrv.Handler()
 	router := web.NewRouter(deps)
 	if st != nil {
 		auth.NewHandlers(st, issuer, audit.NewRecorder(st)).Register(router)
+		apps.RegisterREST(router, appSvc)
 	}
 
 	srv := &http.Server{

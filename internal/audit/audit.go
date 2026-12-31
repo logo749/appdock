@@ -18,6 +18,7 @@ const (
 	ActionUserEnable        = "user.enable"
 	ActionCreateTable       = "model.create_table"
 	ActionAddColumn         = "model.add_column"
+	ActionAppCreate         = "app.create"
 	ActionPublish           = "app.publish"
 	ActionRollback          = "app.rollback"
 	ActionUnpublish         = "app.unpublish"
