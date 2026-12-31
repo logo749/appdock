@@ -79,6 +79,7 @@ func newAppEnv(t *testing.T) *appEnv {
 	cfg := &config.Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), PostgRESTURL: "http://127.0.0.1:1"}
 	router := web.NewRouter(web.Deps{Config: cfg, Issuer: e.issuer, Users: st, Version: "test"})
 	apps.RegisterREST(router, e.svc)
+	auth.NewAuditHandlers(st, audit.NewRecorder(st)).Register(router)
 	e.srv = httptest.NewServer(router)
 	t.Cleanup(func() { e.srv.Close(); st.Close() })
 	return e
