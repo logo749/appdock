@@ -1,145 +1,36 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/logo749/appdock/internal/apps"
 	"github.com/logo749/appdock/internal/auth"
+	"github.com/logo749/appdock/internal/datax"
 	"github.com/logo749/appdock/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// dataColRe 数据工具列名/表名校验（与建模契约一致）。
-var dataColRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+// 002 D1：通道实现迁至 internal/datax（MCP 与网页数据管理共用）；此处保留薄别名，
+// MCP 对外行为与错误文案零变化。
+var dataColRe = datax.ColRe
 
-// filterArg 结构化过滤元素（契约：禁止字符串拼接；多元素 AND）。
-type filterArg struct {
-	Col   string `json:"col" jsonschema:"列名"`
-	Op    string `json:"op" jsonschema:"eq|neq|gt|gte|lt|lte|like|in|is"`
-	Value any    `json:"value" jsonschema:"比较值；in 为数组；is 为 null/true/false"`
-}
+type filterArg = datax.Filter
 
-// renderFilter 渲染 PostgREST 水平过滤参数（值经 URL 编码，无 SQL 拼接）。
-func renderFilter(f filterArg) (string, string, error) {
-	if !dataColRe.MatchString(f.Col) {
-		return "", "", &apps.Error{Code: "VALIDATION", Message: "filter 列名非法：" + f.Col}
-	}
-	switch f.Op {
-	case "eq", "neq", "gt", "gte", "lt", "lte", "like":
-		return f.Col, f.Op + "." + fmt.Sprint(f.Value), nil
-	case "in":
-		vals, ok := f.Value.([]any)
-		if !ok || len(vals) == 0 {
-			return "", "", &apps.Error{Code: "VALIDATION", Message: "in 操作的 value 须为非空数组"}
-		}
-		parts := make([]string, 0, len(vals))
-		for _, v := range vals {
-			s := fmt.Sprint(v)
-			if strings.ContainsAny(s, ",.()\"") {
-				s = `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
-			}
-			parts = append(parts, s)
-		}
-		return f.Col, "in.(" + strings.Join(parts, ",") + ")", nil
-	case "is":
-		s := fmt.Sprint(f.Value)
-		if s != "null" && s != "true" && s != "false" {
-			return "", "", &apps.Error{Code: "VALIDATION", Message: "is 操作的 value 须为 null/true/false"}
-		}
-		return f.Col, "is." + s, nil
-	default:
-		return "", "", &apps.Error{Code: "VALIDATION", Message: "不支持的过滤操作：" + f.Op}
-	}
-}
+func renderFilter(f filterArg) (string, string, error) { return datax.RenderFilter(f) }
 
-// pgrstCall 内部 PostgREST 通道：以应用数据 token + Profile 头调用（与前端 /rest 同路径语义）。
-// PostgREST schema 缓存经 NOTIFY 异步重载：建表/供给后短暂窗口内可能 PGRST205（表不在缓存），
-// 对此做短退避重试（真实 Agent"建表后立即写数"序列同样受益）；其余错误不重试。
 func pgrstCall(ctx context.Context, client *http.Client, base string, issuer *auth.TokenIssuer,
 	uid int64, slug, method, table string, query url.Values, body any) (int, []byte, error) {
-	token, err := issuer.IssueAppToken(uid, slug, time.Now())
-	if err != nil {
-		return 0, nil, &apps.Error{Code: "INTERNAL", Message: "数据 token 签发失败"}
-	}
-	u := base + "/" + table
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	var payload []byte
-	if body != nil {
-		payload, err = json.Marshal(body)
-		if err != nil {
-			return 0, nil, err
-		}
-	}
-	for attempt := 0; ; attempt++ {
-		var rd io.Reader
-		if payload != nil {
-			rd = bytes.NewReader(payload)
-		}
-		req, err := http.NewRequestWithContext(ctx, method, u, rd)
-		if err != nil {
-			return 0, nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Accept-Profile", "app_"+slug)
-		req.Header.Set("Content-Profile", "app_"+slug)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Prefer", "return=representation")
-		resp, err := client.Do(req)
-		if err != nil {
-			return 0, nil, &apps.Error{Code: "INTERNAL", Message: "PostgREST 不可达：" + err.Error()}
-		}
-		b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		resp.Body.Close()
-		if err != nil {
-			return 0, nil, err
-		}
-		if resp.StatusCode == http.StatusNotFound && bytes.Contains(b, []byte("PGRST205")) && attempt < 15 {
-			select {
-			case <-ctx.Done():
-				return 0, nil, ctx.Err()
-			case <-time.After(200 * time.Millisecond):
-			}
-			continue
-		}
-		return resp.StatusCode, b, nil
-	}
+	status, b, _, err := datax.Call(ctx, client, base, issuer, uid, slug, method, table, query, body)
+	return status, b, err
 }
 
-// pgrstError 将 PostgREST 非 2xx 响应映射为平台错误（message 可操作）。
-func pgrstError(status int, body []byte) error {
-	var pe struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-		Details string `json:"details"`
-	}
-	_ = json.Unmarshal(body, &pe)
-	msg := pe.Message
-	if msg == "" {
-		msg = string(body)
-	}
-	if pe.Details != "" {
-		msg += "（" + pe.Details + "）"
-	}
-	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return &apps.Error{Code: "FORBIDDEN_APP", Message: "数据访问被拒：" + msg}
-	case http.StatusNotFound:
-		return &apps.Error{Code: "NOT_FOUND", Message: "表或 schema 不存在：" + msg}
-	default:
-		return &apps.Error{Code: "VALIDATION", Message: "数据操作被拒：" + msg}
-	}
-}
+func pgrstError(status int, body []byte) error { return datax.PgrstError(status, body) }
 
 type queryArgs struct {
 	App    string      `json:"app"`
