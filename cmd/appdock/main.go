@@ -104,6 +104,7 @@ func main() {
 		eng := modeling.NewEngine(st.Pool, rec)
 		appSvc.SetProvisioner(eng.Provision)
 		pubSvc = publish.NewService(st, appSvc, rec, cfg.DataDir, cfg.PublicURL)
+		pubSvc.SetReleaser(pubSvc.Release)
 		mcpSrv.RegisterAppTools(appSvc)
 		mcpSrv.RegisterSchemaTools(appSvc, eng)
 		mcpSrv.RegisterPublishTools(pubSvc)

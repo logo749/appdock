@@ -20,7 +20,7 @@ type createUploadOut struct {
 	CurlExample string `json:"curl_example"`
 }
 
-// RegisterPublishTools 注册 publish 组工具（T019：create_upload；publish_app/list_versions 由 T021 扩展）。
+// RegisterPublishTools 注册 publish 组工具（T019 create_upload；T021 publish_app/list_versions；rollback_app 由 T026 扩展）。
 // upload_url 默认相对路径（以平台地址为基）；配置 APPDOCK_PUBLIC_URL 时为绝对 URL。
 func (s *Server) RegisterPublishTools(pub *publish.Service) {
 	mcp.AddTool(s.mcp, &mcp.Tool{
@@ -42,4 +42,47 @@ func (s *Server) RegisterPublishTools(pub *publish.Service) {
 			CurlExample: ticket.CurlExample,
 		}, nil
 	})
+
+	mcp.AddTool(s.mcp, &mcp.Tool{
+		Name:        "publish_app",
+		Description: "发布已直传的应用包：执行 app.json/安全/表归属全量校验→原子落位→切 current。upload_id 来自 create_upload 且已完成 PUT 直传。仅本人应用，admin 例外。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in publishAppArgs) (*mcp.CallToolResult, publish.ReleaseResult, error) {
+		uid, err := toolUser(ctx)
+		if err != nil {
+			return nil, publish.ReleaseResult{}, err
+		}
+		res, err := pub.Publish(ctx, uid, in.App, in.UploadID)
+		if err != nil {
+			return nil, publish.ReleaseResult{}, err
+		}
+		return nil, res, nil
+	})
+
+	mcp.AddTool(s.mcp, &mcp.Tool{
+		Name:        "list_versions",
+		Description: "列出应用版本历史（新→旧，含 is_current）。仅本人应用，admin 例外。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listVersionsArgs) (*mcp.CallToolResult, listVersionsOut, error) {
+		uid, err := toolUser(ctx)
+		if err != nil {
+			return nil, listVersionsOut{}, err
+		}
+		vs, err := pub.Versions(ctx, uid, in.App)
+		if err != nil {
+			return nil, listVersionsOut{}, err
+		}
+		return nil, listVersionsOut{Versions: vs}, nil
+	})
+}
+
+type publishAppArgs struct {
+	App      string `json:"app" jsonschema:"应用 slug（须为本人应用，admin 例外）"`
+	UploadID string `json:"upload_id" jsonschema:"create_upload 返回的 upload_id（须已完成 PUT 直传）"`
+}
+
+type listVersionsArgs struct {
+	App string `json:"app" jsonschema:"应用 slug（须为本人应用，admin 例外）"`
+}
+
+type listVersionsOut struct {
+	Versions []publish.VersionInfo `json:"versions"`
 }
