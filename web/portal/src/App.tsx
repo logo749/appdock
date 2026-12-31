@@ -4,6 +4,8 @@ import { Boxes } from "lucide-react"
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { api, clearToken, getToken, type Me } from "@/lib/api"
+import AppUpload from "@/pages/AppUpload"
+import AppVersions from "@/pages/AppVersions"
 import ChangePassword from "@/pages/ChangePassword"
 import Home from "@/pages/Home"
 import Keys from "@/pages/Keys"
@@ -44,6 +46,12 @@ function Layout({ user, children }: { user: Me; children: ReactNode }) {
             <nav className="ml-6 flex gap-4 text-sm">
               <Link className="hover:underline" to="/">
                 应用
+              </Link>
+              <Link className="hover:underline" to="/publish">
+                发布应用
+              </Link>
+              <Link className="hover:underline" to="/versions">
+                版本历史
               </Link>
               <Link className="hover:underline" to="/keys">
                 接入凭据
@@ -87,6 +95,22 @@ export default function App() {
         element={
           <RequireSession>
             <Keys />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/publish"
+        element={
+          <RequireSession>
+            <AppUpload />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/versions"
+        element={
+          <RequireSession>
+            <AppVersions />
           </RequireSession>
         }
       />

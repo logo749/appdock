@@ -31,6 +31,34 @@ export interface ApiKey {
   created_at: string
 }
 
+export interface AppSummary {
+  slug: string
+  display_name: string
+  description: string
+  icon: string
+  status: "draft" | "published" | "unpublished"
+  owner_id: number
+  current_version: number | null
+  created_at: string
+  rest_base: string
+  profile: string
+}
+
+export interface AppVersion {
+  version: number
+  semver: string
+  channel: "mcp" | "web"
+  created_at: string
+  is_current: boolean
+}
+
+export interface PublishResult {
+  version: number
+  semver: string
+  url: string
+  published_at: string
+}
+
 /** 统一错误：后端 {"error":{code,message}}。 */
 export class ApiError extends Error {
   constructor(
@@ -105,6 +133,33 @@ export const api = {
   listKeys: () => request<{ keys: ApiKey[] }>("GET", "/api/keys"),
   createKey: (name: string) => request<{ id: number; name: string; key: string }>("POST", "/api/keys", { name }),
   revokeKey: (id: number) => request<{ ok: boolean }>("DELETE", `/api/keys/${id}`),
+  /** 应用列表：已上架全员 + 本人 draft/unpublished（契约 GET /api/apps）。 */
+  listApps: () => request<{ apps: AppSummary[] }>("GET", "/api/apps"),
+  getApp: (slug: string) => request<AppSummary>("GET", `/api/apps/${slug}`),
+  /** 版本历史（owner/admin）。 */
+  listVersions: (slug: string) => request<{ versions: AppVersion[] }>("GET", `/api/apps/${slug}/versions`),
+  /** 网页通道发布：multipart(file+app)，同步校验→落位→发布（与 MCP publish_app 同 Service）。 */
+  uploadApp: async (slug: string, file: File): Promise<PublishResult> => {
+    const token = getToken()
+    const form = new FormData()
+    form.append("app", slug)
+    form.append("file", file)
+    const resp = await fetch("/api/uploads", {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    })
+    if (resp.status === 401) {
+      clearToken()
+      redirectToLogin()
+    }
+    const data: unknown = await resp.json().catch(() => null)
+    if (!resp.ok) {
+      const err = (data as { error?: { code?: string; message?: string } } | null)?.error
+      throw new ApiError(resp.status, err?.code ?? "UNKNOWN", err?.message ?? `发布失败（HTTP ${resp.status}）`)
+    }
+    return data as PublishResult
+  },
   /** 下载接入包 zip（含新签发 key，旧 key 轮换失效）；带会话头取 blob 触发下载。 */
   downloadSkillpack: async () => {
     const token = getToken()

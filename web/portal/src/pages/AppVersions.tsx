@@ -1,0 +1,89 @@
+import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { api, type AppSummary } from "@/lib/api"
+
+// T023：版本历史（owner/admin）。回滚按钮在 T026 接入。
+export default function AppVersions() {
+  const apps = useQuery({ queryKey: ["apps"], queryFn: api.listApps })
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me })
+  const [slug, setSlug] = useState("")
+
+  const manageable = (apps.data?.apps ?? []).filter(
+    (a) => me.data && (me.data.role === "admin" || a.owner_id === me.data.id),
+  )
+  const versions = useQuery({
+    queryKey: ["versions", slug],
+    queryFn: () => api.listVersions(slug),
+    enabled: !!slug,
+  })
+
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-6 p-8">
+      <Card>
+        <CardHeader>
+          <CardTitle>版本历史</CardTitle>
+          <CardDescription>查看应用的历史发布版本；当前生效版本以“当前”标记。回滚能力将在后续版本提供。</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium" htmlFor="ver-app-select">
+              选择应用
+            </label>
+            <select
+              id="ver-app-select"
+              className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+            >
+              <option value="">请选择应用…</option>
+              {manageable.map((a: AppSummary) => (
+                <option key={a.slug} value={a.slug}>
+                  {a.display_name}（{a.slug}）
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!slug && <p className="text-muted-foreground text-sm">请选择一个应用以查看版本历史。</p>}
+          {slug && versions.isLoading && <p className="text-muted-foreground text-sm">加载中…</p>}
+          {slug && versions.isError && <p className="text-destructive text-sm">版本列表加载失败。</p>}
+          {slug && versions.isSuccess && (versions.data?.versions.length ?? 0) === 0 && (
+            <p className="text-muted-foreground text-sm">该应用尚无已发布版本。</p>
+          )}
+          {slug && versions.isSuccess && (versions.data?.versions.length ?? 0) > 0 && (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>版本</TableHead>
+                  <TableHead>语义版本</TableHead>
+                  <TableHead>通道</TableHead>
+                  <TableHead>发布时间</TableHead>
+                  <TableHead>状态</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(versions.data?.versions ?? []).map((v) => (
+                  <TableRow key={v.version}>
+                    <TableCell className="font-medium">v{v.version}</TableCell>
+                    <TableCell>{v.semver}</TableCell>
+                    <TableCell>{v.channel === "mcp" ? "Agent（MCP）" : "网页"}</TableCell>
+                    <TableCell>{new Date(v.created_at).toLocaleString()}</TableCell>
+                    <TableCell>
+                      {v.is_current ? (
+                        <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">当前</span>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">历史</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
