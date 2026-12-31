@@ -41,8 +41,8 @@
 |------|----------------|------|----------|----------|
 | T013 ✅ | 应用注册：`internal/apps/service.go`（slug 校验/唯一/归属）、REST handlers、`mcpserver/tools_app.go`（create_app/list_my_apps） | T008,T010 | 重名 409；非本人应用操作 403；REST 与 MCP 行为一致 | `go test ./internal/apps ./internal/mcpserver -run TestApp -v` |
 | T014 ✅ | 建模引擎：`internal/modeling/{provision.go,ddl.go}`（schema+角色+默认权限供给；create_table/add_column 类型白名单；app_tables 元数据；NOTIFY reload） | T013 | 真 PG：建表成功、app 角色仅能访问本 schema、跨 schema 拒绝；DDL 注入用例被拒 | `APPDOCK_TEST_DSN=... go test ./internal/modeling -v` |
-| T015 | MCP schema+data 工具：`mcpserver/{tools_schema.go,tools_data.go}`（create_table/add_column/list_tables/describe_table；query/insert/update/delete 经内部 PostgREST 通道，参数契约见 contracts/mcp-tools.md） | T014 | 8 工具集成测试通过；update/delete 强制非空 filter；limit 上限生效 | `go test ./internal/mcpserver -run TestSchemaTools\|TestDataTools -v` |
-| T016 | 数据 token 换发与隔离：`internal/datatoken/token.go`、router 集成（会话→app token→/rest→PostgREST） | T014,T007 | 跨应用访问 100% 拒绝（SC-003）；token 过期拒绝 | `APPDOCK_TEST_DSN=... go test ./internal/datatoken ./internal/web -run TestIsolation -v` |
+| T015 ✅ | MCP schema+data 工具：`mcpserver/{tools_schema.go,tools_data.go}`（create_table/add_column/list_tables/describe_table；query/insert/update/delete 经内部 PostgREST 通道，参数契约见 contracts/mcp-tools.md） | T014 | 8 工具集成测试通过；update/delete 强制非空 filter；limit 上限生效 | `go test ./internal/mcpserver -run TestSchemaTools\|TestDataTools -v` |
+| T016 ✅ | 数据 token 换发与隔离：`internal/datatoken/token.go`、router 集成（会话→app token→/rest→PostgREST） | T014,T007 | 跨应用访问 100% 拒绝（SC-003）；token 过期拒绝 | `APPDOCK_TEST_DSN=... go test ./internal/datatoken ./internal/web -run TestIsolation -v` |
 | T017 | 接入包与凭据：`internal/auth/apikey.go`、skillpack handler（zip：SKILL+conventions+模板+含 key 的 mcp-config）、`web/portal/src/pages/Keys.tsx`、`skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}` | T013 | zip 内容完整；key 吊销后 MCP 调用被拒（US2 场景 5）；一人一 key | `go test ./internal/auth -run TestSkillpack\|TestAPIKey -v` |
 | T018 | 模板 SDK：`template/app/src/lib/platform.ts`（postMessage 取 token、数据 CRUD 封装、Accept-Profile）、示例 CRUD 页、本地 dev CORS 联调 | T016,T003 | 本地 `npm run dev` 预览可对本应用数据增删改查（US2 场景 4） | `cd template/app && npm run check`；手动预览联调 |
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -179,3 +179,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端（真实二进制+真实 PG，curl）**：管理员首登改密→POST /api/apps 注册 inventory 201→DB 核对 app_inventory schema=1/NOLOGIN 角色=1/authenticator 成员资格=1→审计 app.create ok×1→SIGTERM 优雅退出 ✅。
 - 测试环境备忘：modeling 测试 setup 清理历史 app_% schema/role（DROP SCHEMA CASCADE→DROP OWNED CASCADE→DROP ROLE），保证可重复运行。
 - commit：f6ddcc6、6965438、aa6c692
+
+### B11 / T015+T016（2026-12-31）✅
+- **契约修订⑫（解决内部矛盾，使 US2 可达）**：原 rest-api.md 数据 token 要求"应用须已上架"、platform-schema.sql pre_config 仅暴露 published schema，与 US2"开发期（draft）本地预览 CRUD/数据工具可用"矛盾。修订：①迁移 0002 将 pre_config 改为暴露全部已注册应用 schema；②数据 token 门禁改为 published 全员、draft/unpublished 仅 owner/admin（他人 NOT_FOUND，复用 apps.Get 可见性）。安全结果不变：暴露≠授权——匿名被拒（未配 db-anon-role）+role JWT 签名校验+签发门禁+GRANT 硬隔离。两份契约文件已加修订注记。
+- 交付：internal/datatoken/token.go（POST /api/apps/{slug}/token → {token,expires_in:3600}）；internal/mcpserver/tools_schema.go（create_table/add_column/list_tables/describe_table，门禁 RequireManage，nullable 默认 create=false/add=true）；tools_data.go（query/insert/update/delete_records：结构化 filter eq/neq/gt/gte/lt/lte/like/in/is 渲染 PostgREST 水平过滤、列名正则拒注入、limit≤100 默认 20、update/delete 强制非空 filter、内部 PostgREST 通道=数据 token+Accept/Content-Profile+Prefer return=representation，与前端 /rest 同路径语义）；internal/testutil/postgrest.go（测试夹具：自起 offline/postgrest 真实子进程，authenticator 免密 trust、db-pre-config、随机空闲端口、随测试清理）；main.go 接线 RegisterSchemaTools/RegisterDataTools/datatoken.RegisterREST。
+- **产品级修复**：PostgREST schema 缓存经 NOTIFY 异步重载，建表后立即写数存在 PGRST205 竞态窗口（真实 Agent 序列同样踩中）——pgrstCall 对 404+PGRST205 做 200ms×15 次退避重试，其余错误不重试。
+- 验证：`go test ./internal/mcpserver -run 'TestSchemaTools|TestDataTools'` ✅（schema：自动 id/created_at、rest_example、重复 CONFLICT、非法类型 VALIDATION、增列默认 nullable、列表/描述、他人 FORBIDDEN_APP/不存在 NOT_FOUND、审计×2；data：真实 PostgREST 插入/过滤/投影/in/limit 上限/注入列名拒绝/更新/删除/空 filter 拒绝/他人 FORBIDDEN_APP/跨应用 token+他人 Profile 401/匿名 401）；`go test ./internal/datatoken -run TestIsolation` ✅（未认证 401、owner draft 200+claims role/app_id、他人 draft 404、admin 200、published 全员 200、真实 PostgREST 本应用 200/过期 401/篡改 401）；store 旧测试随修订更新（迁移数 2、pre_config 全暴露、清子表满足外键）；全量回归（-p 1）10 包 ✅；build/vet/gofmt ✅。
+- **端到端（真实二进制 18092+真实 PostgREST 13000+真实 PG，curl）14/14 ✅**：admin 首登改密→建号 dev1/dev2（initial_password 字段）→注册 e2e-inv 201→owner 换发 draft token 3600/他人 404/admin 200/未认证 401→引擎建表 orders→/rest GET（draft 开发期可达）/POST 201/过滤 qty>=150 返回 1/PATCH 1 行/DELETE 1 行→匿名 401→dev2 应用 token+他人 Profile 403→篡改 token 401。
+- 测试踩坑备忘：①登录限速按 IP 5 次/分钟，E2E 复用 change-password 后仍有效的原 token 避免重登；②建号字段为 initial_password（非 password）；③json.Unmarshal 复用旧 map 切片会合并键，断言须用新变量；④go run 模块外文件不能 import internal，辅助程序须放模块内临时目录。
+- commit：a2546bd（契约修订+迁移0002+store测试）、6fdf325（datatoken+testutil+main接线）、bf98727（schema/data工具）、6598578（集成测试）
