@@ -27,6 +27,7 @@ const (
 	ActionRollback          = "app.rollback"
 	ActionUnpublish         = "app.unpublish"
 	ActionRepublish         = "app.republish"
+	ActionDataDelete        = "data.delete" // 002 US2：网页数据管理单条删除
 )
 
 // 结果枚举（与 platform.audit_logs.result CHECK 一致）。
