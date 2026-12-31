@@ -54,7 +54,7 @@
 |------|----------------|------|----------|----------|
 | T019 ✅ | 上传通道：`internal/publish/upload.go`（upload_sessions、一次性 URL/token、≤50MB）、REST `POST /api/uploads`（网页 multipart）与 MCP create_upload | T013 | 超限 413；token 一次性/过期拒绝；两通道共用 Service | `go test ./internal/publish -run TestUpload -v` |
 | T020 ✅ | 发布校验：`internal/publish/validate.go`（app.json 契约、入口存在、tables⊆本应用、zip-slip/软链防护） | T019 | contracts/app-manifest.md 全部非法用例 100% 拒绝且带原因（SC-007） | `go test ./internal/publish -run TestValidate -v` |
-| T021 | 发布落位：`internal/publish/release.go`（临时目录→原子 rename→versions 表→软链切换→NOTIFY；每应用互斥）、MCP publish_app | T020 | 并发发布串行；中断不破坏 current；发布 ≤60s 生效（SC-002） | `go test ./internal/publish -run TestRelease -v` |
+| T021 ✅ | 发布落位：`internal/publish/release.go`（临时目录→原子 rename→versions 表→软链切换→NOTIFY；每应用互斥）、MCP publish_app | T020 | 并发发布串行；中断不破坏 current；发布 ≤60s 生效（SC-002） | `go test ./internal/publish -run TestRelease -v` |
 | T022 | 应用静态托管：`internal/web/router.go`（`/apps/<slug>/` → current 软链，缓存策略） | T021 | 发布后 URL 可访问；回滚后内容切换；路径穿越拒绝 | `go test ./internal/web -run TestAppStatic -v` |
 | T023 | 门户发布页：`web/portal/src/pages/{AppUpload,AppVersions}.tsx`（拖拽上传、版本历史展示） | T021,T012 | 网页通道发布成功；与 MCP 通道同包结果一致（US3 场景 2） | `cd web/portal && npm run check`；手动双通道对照 |
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -216,3 +216,11 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端（真实二进制 18092+真实 PG+APPDOCK_PUBLIC_URL）19/19 ✅**：health→admin 首登改密→建号 pubdev→登录改密→签发 key→MCP create_app e2e-pub→create_table todos→python zipfile 造合法包（app.json tables=["todos"]+index.html）→create_upload 绝对 URL/15min/curl_example→curl PUT 直传 200 received+字节一致→复用 409→错 token 401→size=0 VALIDATION→52428801 PAYLOAD_TOO_LARGE→第二成员 key create_upload 他人应用 FORBIDDEN_APP→multipart 503 UNAVAILABLE（暂存成功，release 待 T021）→multipart 匿名 401。登录共 3 次（限速内）。
 - 测试踩坑备忘：①store.CreateUser 返回 store.User（取 .ID）；②web.NewRouter 需非 nil Config（PostgRESTURL 反代装配）；③新建用户 must_change_password 默认 TRUE，受保护路由测试须先清位；④共享 PG 下 store TestPreConfig 事务清 apps 前须先清 upload_sessions（新外键）。
 - commit：e963dc2（T019 核心：store/publish/mcp/config/audit/main）、36dae25（T020 校验+全部测试+store 清场修正）
+
+### B15 / T021（2026-12-31）✅
+- 交付：internal/store/versions.go（AppVersion/NextVersion〔MAX+1，调用方持锁〕/PublishVersion〔INSERT app_versions + UPDATE apps.current_version/status 同事务，原子提交点〕/ListVersions 新→旧/VersionByNumber/SetAppCurrent〔T026 回滚用〕）；internal/publish/release.go——Release：每应用 sync.Mutex 互斥（appLocks）→ ListTableNames+ValidateZip → 临时目录解压（与 versions 同文件系统）→ 原子 rename versions/<n> → 预置相对目标软链 → PublishVersion 同事务 → 软链原子 rename 覆盖 current → NOTIFY pgrst（best-effort）→ 审计 app.publish；**任一步失败 current 不变**（DB 失败回收软链预置+版本目录；软链切换失败明示人工介入）；extractZip 500MB 解压总量护栏（zip bomb 加固，契约未列）+ 条目安全兜底；Publish（MCP publish_app：RequireManage + 会话归属 + 暂存文件存在性→Release channel=mcp）；Versions/handleVersions（GET /api/apps/{slug}/versions，owner/admin）；**暂存包无论成败均消费**（defer os.Remove，upload_id 严格一次性，防失败包磁盘残留——E2E 暴露后修正）。
+- 挂接：Service 增 locks 字段；RegisterREST 增 versions 路由；main.go pubSvc.SetReleaser(pubSvc.Release)（multipart 同步发布生效）；MCP publish 组扩 publish_app/list_versions（rollback_app 留 T026）。
+- 验证：`go test ./internal/publish -run TestRelease -v` ✅（v1 落位出参/文件/软链/apps published+current/暂存消费；v2 切换旧版保留；非法包 MANIFEST_APP_MISMATCH+current 不变+无新版本行+暂存亦消费；并发×2 串行版本号 3/4 不冲突 current=4；publish_app 成功/重复 NOT_FOUND/未知 NOT_FOUND/他人 FORBIDDEN_APP；Versions is_current/排序+REST 200/他人 403/匿名 401；multipart 挂接后 201 v6+channel=web+current 切换）；全量 Go 回归（-p 1）11 包 ✅；build/vet/gofmt ✅。
+- **端到端（真实二进制 18092+真实 PG+独立 DATA_DIR）20/20 ✅**：health→admin 首登改密→建号 pubdev→登录改密→key→create_app e2e-rel→create_table todos→zip v1 upload+PUT+publish_app {version:1,url:/apps/e2e-rel/}→versions/1 落位+current→versions/1→list_versions is_current→REST versions 200/匿名 401→v2 发布 current→2 且 v1 保留→非法包（name 不匹配）publish_app MANIFEST_APP_MISMATCH 且 current 不变→重复 publish NOT_FOUND→multipart v3 同步 201+channel=web+current→3→GET /api/apps published/current=3→暂存包零残留。
+- **测试环境缺陷修复（清场标识符引号）**：tmpe2e 与 publish 测试清场 `DROP SCHEMA %s` 未加引号，含连字符 slug（app_e2e-rel）语法错误被静默吞掉→残留旧表致 create_table CONFLICT 连锁失败；统一改 `DROP SCHEMA "%s" CASCADE`/`DROP ROLE IF EXISTS "%s"` 后复跑全绿。tmpe2e 增 DROP 错误打印便于诊断。
+- commit：6392db1（T021 核心：store/release/mcp/main）、7a73e9f（TestRelease+upload 挂接+清场引号修正）
