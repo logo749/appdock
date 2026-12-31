@@ -185,3 +185,53 @@ describe("版本回滚（T026）", () => {
     expect(await screen.findByText("[NOT_FOUND] 版本不存在或已被 GC：1")).toBeInTheDocument()
   })
 })
+
+describe("下架与重新上架（T027）", () => {
+  const pubApp = { ...myApp, slug: "pub-app", display_name: "已上架应用", status: "published", current_version: 2 }
+  const unpubApp = { ...myApp, slug: "unpub-app", display_name: "已下架应用", status: "unpublished", current_version: 1 }
+
+  function listingFetch() {
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith("/api/me")) return new Response(JSON.stringify(memberMe), { status: 200 })
+      const m = url.match(/^\/api\/apps\/([\w-]+)\/(unpublish|publish)$/)
+      if (m && init?.method === "POST") {
+        const status = m[2] === "unpublish" ? "unpublished" : "published"
+        return new Response(JSON.stringify({ ...pubApp, slug: m[1], status }), { status: 200 })
+      }
+      if (url.startsWith("/api/apps/pub-app/versions") || url.startsWith("/api/apps/unpub-app/versions")) {
+        return new Response(JSON.stringify(versionsBody), { status: 200 })
+      }
+      if (url.startsWith("/api/apps")) return new Response(JSON.stringify({ apps: [pubApp, unpubApp] }), { status: 200 })
+      return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "no route" } }), { status: 404 })
+    })
+  }
+
+  it("已上架应用显示下架按钮，点击后 POST unpublish 并提示数据保留", async () => {
+    const fetchMock = listingFetch()
+    vi.stubGlobal("fetch", fetchMock)
+    renderApp("/versions")
+    await screen.findByRole("option", { name: "已上架应用（pub-app）" })
+    fireEvent.change(screen.getByLabelText("选择应用"), { target: { value: "pub-app" } })
+    expect(await screen.findByText("状态：已上架")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "下架应用" }))
+    expect(await screen.findByText("已下架：门户不再展示，数据保留，可随时重新上架。")).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => String(u) === "/api/apps/pub-app/unpublish" && (i as RequestInit)?.method === "POST"),
+    ).toBe(true)
+  })
+
+  it("已下架应用显示重新上架按钮，点击后 POST publish 并提示恢复展示", async () => {
+    const fetchMock = listingFetch()
+    vi.stubGlobal("fetch", fetchMock)
+    renderApp("/versions")
+    await screen.findByRole("option", { name: "已下架应用（unpub-app）" })
+    fireEvent.change(screen.getByLabelText("选择应用"), { target: { value: "unpub-app" } })
+    expect(await screen.findByText("状态：已下架")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "重新上架" }))
+    expect(await screen.findByText("已重新上架，门户恢复展示。")).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => String(u) === "/api/apps/unpub-app/publish" && (i as RequestInit)?.method === "POST"),
+    ).toBe(true)
+  })
+})
