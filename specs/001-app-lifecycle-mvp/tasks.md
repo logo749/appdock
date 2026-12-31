@@ -64,7 +64,7 @@
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T024 | 门户主页：`web/portal/src/pages/{Home,AppView}.tsx`（应用列表+元信息+搜索、iframe 容器、postMessage token 握手） | T022,T016 | 列表展示已上架应用；点开可用；token 不经 URL 传递 | `cd web/portal && npm run check`；手动走查 |
+| T024 ✅ | 门户主页：`web/portal/src/pages/{Home,AppView}.tsx`（应用列表+元信息+搜索、iframe 容器、postMessage token 握手） | T022,T016 | 列表展示已上架应用；点开可用；token 不经 URL 传递 | `cd web/portal && npm run check`；手动走查 |
 | T025 | E2E 脚本：`scripts/e2e.sh`（建号→登录→建应用→建表→上传发布→门户列表→数据 CRUD→跨应用拒绝→回滚） | T024 | 脚本全绿；作为后续每批回归入口 | `make e2e` |
 
 **Checkpoint US4（Independent Test）**：两个应用各自录数据互不可见；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验。
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -233,3 +233,12 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **US3 Checkpoint（Independent Test）达成**：同一 zip 分别经 MCP/网页发布→门户均可打开且行为一致；五类非法包全部被拒并明示原因（TestValidate 16 用例+网页通道 422 实证）。对应 US3 全场景、SC-002/007。
 - 测试踩坑备忘：①前端交互测试须先 `findByRole("option")` 等下拉异步加载再 fireEvent.change，否则 select 值落空致按钮 disabled；②页面标题与导航链接同名（如"版本历史"）须用 findByLabelText/getByRole 精确定位避免 multiple elements；③静态托管单测无需 DB，t.TempDir 构造 versions+current 软链即可。
 - commit：c996b4c（T022：appstatic.go/appstatic_test.go/router.go）、dfa2c58（T023：api.ts/App.tsx/AppUpload/AppVersions/Publish.test）
+
+### B17 / T024（2026-12-31）✅
+- 交付（后端元信息扩展，**偏差⑱**）：US4 要求列表展示负责人名，而 appView 原仅 owner_id。store/users.go 增 `UsernamesByIDs(ctx, ids)`（SELECT id,username WHERE id=ANY($1)）；apps/service.go 增 `OwnerNames` 委托；apps/handlers.go `appView(a, ownerName)` 出参增 `owner_name`，`ownerNames` 尽力查询（失败降级空 map 不阻断业务），handleCreate/handleList/handleGet 三处接线。REST GET/POST /api/apps、GET /api/apps/{slug} 均含 owner_name；MCP 出参未动。service_test.go TestAppREST 增 owner_name=="alice" 断言（创建+列表）。
+- 交付（门户主页 Home.tsx 重写）：左侧 aside 搜索框（aria-label="搜索应用"，按名称/标识/描述过滤）+ 应用列表（Link aria-label=`打开 <名称>` → /view/:slug；条目展示名称、vN 或状态标签〔已上架/开发中/已下架〕、slug、描述、负责人）；右侧"应用码头"概览卡（应用计数+开发指引）；空态区分"暂无应用"与"无匹配应用"。
+- 交付（应用视图 AppView.tsx 新建 + App.tsx 路由 /view/:slug）：iframe src=`/apps/<slug>/` **不含 token**；握手协议与模板 SDK 对齐——应用 postMessage `{type:"appdock:ready"}`，门户回 `{type:"appdock:token",token,slug,restBase:"/rest"}`（targetOrigin=location.origin）；onMessage 仅接受同源且 source===iframe.contentWindow 的 ready 并重推 tokenRef；数据 token 1h，到期前 300s 换发重推（异常短 TTL 兜底 30s）；token 换发失败展示"数据凭据获取失败：[code] message"；应用详情不可见展示"无法打开应用：[code] message"+返回按钮；头部展示名称/vN/负责人。api.ts 增 AppSummary.owner_name 与 getAppToken。
+- 验证：`go test ./internal/apps -run TestApp -v` ✅ 2/2（owner_name 断言）；门户 `npm run check` ✅（tsc+vitest **27/27**〔新增 HomeView 7：列表元信息/搜索过滤/点击进视图 iframe 无 token/ready 握手注入/异源 ready 拒绝/token 失败提示/详情 404 错误态〕+build，产物 index-jrUOacTp.js）；全量 Go 回归（-p 1）11 包 ✅；make build ✅。
+- **端到端（真实二进制 18092+真实 PG+真实 PostgREST 13000+独立 DATA_DIR=/tmp/adk_b17_data）21/21 ✅**：health→admin 首登改密→建号 b17dev/b17other→登录改密→key→REST create_app 出参 owner_name=b17dev→create_table→列表/详情元信息（草稿无版本）→**草稿 owner 可换发数据 token、非 owner 视同不存在 404（B11 门禁）**→MCP publish v1→详情 status=published current_version=1→**published 全员可换发**→token claim role=app_e2e-home/app_id/1h TTL→**数据 token 经 /rest 反代真实写入 201+读回一致**→匿名 /rest 401→SPA 回退 /view/e2e-home→bundle 含主页/握手协议/错误态→静态托管回归→暂存零残留。登录共 3 次（限速内）。
+- 测试踩坑备忘：①草稿应用非 owner 换发数据 token 返回 **404**（视同不存在，不泄露存在性）而非 403，E2E 断言按此；②jsdom 握手测试中初始 token 推送与 spy 安装存在竞态——异源拒绝用例改用受控 Promise 延迟 token 响应，先断言"未推送"再放行 token，时序确定；③vitest 严格 TS 下 mock fetch 未用的 init 参数须删除（TS6133）。
+- commit：6f19a73（后端：users.go/service.go/handlers.go/service_test.go）、a7d6e22（前端：api.ts/Home.tsx/AppView.tsx/App.tsx/HomeView.test.tsx）
