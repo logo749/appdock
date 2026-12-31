@@ -1,3 +1,4 @@
+import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import tailwindcss from "@tailwindcss/vite"
@@ -10,15 +11,27 @@ const dirname = path.dirname(fileURLToPath(import.meta.url))
 // base 必须与发布 slug 一致（app-manifest 契约）：改 app.json 的 name 即自动跟随。
 export default defineConfig({
   base: `/apps/${manifest.name}/`,
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      // 发布契约：zip 根必须含 app.json——构建时自动拷入 dist。
+      name: "copy-app-json",
+      apply: "build",
+      closeBundle() {
+        fs.copyFileSync(path.resolve(dirname, "app.json"), path.resolve(dirname, "dist/app.json"))
+      },
+    },
+  ],
   resolve: {
     alias: { "@": path.resolve(dirname, "src") },
   },
   server: {
     port: 5174,
     proxy: {
-      // 本地预览：数据接口代理到平台（开发 token 由开发者手工注入，见 SKILL）
+      // 本地预览：数据面 /rest 与数据 token 换发 /api 均代理到平台（见 SKILL/conventions）
       "/rest": "http://127.0.0.1:8080",
+      "/api": "http://127.0.0.1:8080",
     },
   },
   test: {

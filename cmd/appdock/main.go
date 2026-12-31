@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/logo749/appdock"
 	"github.com/logo749/appdock/internal/apps"
 	"github.com/logo749/appdock/internal/audit"
 	"github.com/logo749/appdock/internal/auth"
@@ -83,8 +84,12 @@ func main() {
 		slog.Warn("APPDOCK_DATABASE_URL 未配置：账号/审计不可用（仅限冒烟/开发）")
 	}
 
-	// MCP：API Key 存储鉴权在 T017 接入；此前 /mcp 鉴权返回 503。
-	mcpSrv := mcpserver.New(nil, version)
+	// MCP：API Key 存储鉴权（T017）；未配置数据库时持 key 请求 503。
+	var keyAuth mcpserver.KeyAuthenticator
+	if st != nil {
+		keyAuth = auth.KeyAuth{Keys: st}
+	}
+	mcpSrv := mcpserver.New(keyAuth, version)
 
 	deps := web.Deps{Config: cfg, Issuer: issuer, Version: version}
 	if st != nil {
@@ -108,6 +113,7 @@ func main() {
 	router := web.NewRouter(deps)
 	if st != nil {
 		auth.NewHandlers(st, issuer, audit.NewRecorder(st)).Register(router)
+		auth.NewKeyHandlers(st, st, audit.NewRecorder(st), appdock.SkillFS, appdock.TemplateFS).Register(router)
 		apps.RegisterREST(router, appSvc)
 		if issuer != nil {
 			datatoken.RegisterREST(router, appSvc, issuer)
