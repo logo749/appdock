@@ -43,7 +43,7 @@
 | T014 ✅ | 建模引擎：`internal/modeling/{provision.go,ddl.go}`（schema+角色+默认权限供给；create_table/add_column 类型白名单；app_tables 元数据；NOTIFY reload） | T013 | 真 PG：建表成功、app 角色仅能访问本 schema、跨 schema 拒绝；DDL 注入用例被拒 | `APPDOCK_TEST_DSN=... go test ./internal/modeling -v` |
 | T015 ✅ | MCP schema+data 工具：`mcpserver/{tools_schema.go,tools_data.go}`（create_table/add_column/list_tables/describe_table；query/insert/update/delete 经内部 PostgREST 通道，参数契约见 contracts/mcp-tools.md） | T014 | 8 工具集成测试通过；update/delete 强制非空 filter；limit 上限生效 | `go test ./internal/mcpserver -run TestSchemaTools\|TestDataTools -v` |
 | T016 ✅ | 数据 token 换发与隔离：`internal/datatoken/token.go`、router 集成（会话→app token→/rest→PostgREST） | T014,T007 | 跨应用访问 100% 拒绝（SC-003）；token 过期拒绝 | `APPDOCK_TEST_DSN=... go test ./internal/datatoken ./internal/web -run TestIsolation -v` |
-| T017 | 接入包与凭据：`internal/auth/apikey.go`、skillpack handler（zip：SKILL+conventions+模板+含 key 的 mcp-config）、`web/portal/src/pages/Keys.tsx`、`skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}` | T013 | zip 内容完整；key 吊销后 MCP 调用被拒（US2 场景 5）；一人一 key | `go test ./internal/auth -run TestSkillpack\|TestAPIKey -v` |
+| T017 ✅ | 接入包与凭据：`internal/auth/apikey.go`、skillpack handler（zip：SKILL+conventions+模板+含 key 的 mcp-config）、`web/portal/src/pages/Keys.tsx`、`skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}` | T013 | zip 内容完整；key 吊销后 MCP 调用被拒（US2 场景 5）；一人一 key | `go test ./internal/auth -run TestSkillpack\|TestAPIKey -v` |
 | T018 | 模板 SDK：`template/app/src/lib/platform.ts`（postMessage 取 token、数据 CRUD 封装、Accept-Profile）、示例 CRUD 页、本地 dev CORS 联调 | T016,T003 | 本地 `npm run dev` 预览可对本应用数据增删改查（US2 场景 4） | `cd template/app && npm run check`；手动预览联调 |
 
 **Checkpoint US2（Independent Test）**：全新账号下载接入包 → Agent（脚本客户端模拟，T009 豁免）连接 → 建应用建表 → 基于模板生成页面 → 本地预览 CRUD。对应 US2 全场景、SC-001（前半程）。
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -188,3 +188,13 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **端到端（真实二进制 18092+真实 PostgREST 13000+真实 PG，curl）14/14 ✅**：admin 首登改密→建号 dev1/dev2（initial_password 字段）→注册 e2e-inv 201→owner 换发 draft token 3600/他人 404/admin 200/未认证 401→引擎建表 orders→/rest GET（draft 开发期可达）/POST 201/过滤 qty>=150 返回 1/PATCH 1 行/DELETE 1 行→匿名 401→dev2 应用 token+他人 Profile 403→篡改 token 401。
 - 测试踩坑备忘：①登录限速按 IP 5 次/分钟，E2E 复用 change-password 后仍有效的原 token 避免重登；②建号字段为 initial_password（非 password）；③json.Unmarshal 复用旧 map 切片会合并键，断言须用新变量；④go run 模块外文件不能 import internal，辅助程序须放模块内临时目录。
 - commit：a2546bd（契约修订+迁移0002+store测试）、6fdf325（datatoken+testutil+main接线）、bf98727（schema/data工具）、6598578（集成测试）
+
+### B12 / T017（2026-12-31）✅
+- **设计决策⑬（一人一 key = 签发即轮换）**：store.IssueAPIKey 同事务吊销该用户全部有效旧 key 再插新 key；POST /api/keys 与 GET /api/skillpack 均走轮换，避免"已有有效 key 再签发"的 CONFLICT 死锁。接入包每次下载旧 key 立即失效（README 与门户页明示）。key=adk_+64hex（32 字节 crypto/rand），库存 SHA-256，明文仅签发响应/接入包内出现一次。
+- 交付：skill/{SKILL.md,conventions.md,mcp-config.json.tmpl}（Agent 工作流+工具速查+错误码处置表+硬约束；OpenCode remote MCP 配置 {{MCP_URL}}/{{API_KEY}} 占位）；根 embed.go（SkillFS+TemplateFS，模板仅嵌源码/配置，排除 node_modules/dist/lockfile）；internal/store/keys.go（IssueAPIKey/UserIDByKeyHash〔JOIN users 过滤 disabled，吊销/禁用即时〕/ListKeysByUser/KeyByID/RevokeAPIKey 幂等）；internal/auth/apikey.go（GenerateAPIKey/HashAPIKey/KeyStore 接口/KeyAuth 实现 mcpserver.KeyAuthenticator）；internal/auth/keys_handlers.go（GET/POST /api/keys、DELETE /api/keys/{id} 本人/admin 越权 FORBIDDEN+审计、GET /api/skillpack 内存 zip：SKILL/conventions/渲染后 mcp-config〔scheme://r.Host/mcp〕/README/template/*）；audit 补 key.create/key.revoke/skillpack.download；main.go 以 auth.KeyAuth{Keys:st} 替换 nil 鉴权并注册 NewKeyHandlers。
+- **模板修正**：template/app/vite.config.ts 增 copy-app-json 插件（apply:'build'，closeBundle 拷 app.json→dist，满足 zip 根含 app.json 发布契约）+ dev 代理补 /api（本地换发数据 token）。模板 npm run check 复验通过，dist 含 app.json。
+- 前端：pages/Keys.tsx（接入包下载/生成 key 明文一次性展示+复制/吊销）+ api.ts 扩展（listKeys/createKey/revokeKey/downloadSkillpack blob 下载）+ App.tsx /keys 路由与导航；Keys.test.tsx 3 用例。
+- 验证：`go test ./internal/auth -run 'TestAPIKey|TestSkillpack' -v` ✅ 2/2（key 格式/唯一性、签发 201 明文仅一次、列表无明文、真实 MCP HTTP 握手+create_app 身份映射 owner、轮换旧 key 拒/新 key 通、一人一有效 key、他人吊销 403/admin 吊销他人 200/不存在 404、禁用用户 key 即时拒、审计 create×4/revoke×2/denied×1；skillpack zip 10 类文件完整、mcp-config 渲染新 key+URL、新 key 可用旧 key 失效、未认证 401）；门户 `npm run check` ✅（tsc+vitest 13/13〔新增 Keys 3〕+build）；模板 `npm run check` ✅；全量 Go 回归（-p 1）10 包 ✅；build/vet/gofmt ✅。
+- **端到端（真实二进制 18092+真实 PG，curl+unzip）15/15 ✅**：admin 首登改密→建号 e2edev→登录改密→签发 key1→key1 MCP create_app（b12-app 归属 e2edev）→GET /api/apps 含本人 draft→skillpack 200 zip 完整→包内新 key≠key1 且 URL 渲染→旧 key 401→新 key tools/list 200→一人一有效 key→吊销即时 401→未认证 MCP 401；审计核对 key.create×2（手工+轮换）/key.revoke×1/skillpack.download×1/app.create×1。
+- 测试踩坑备忘：①"我的应用"无独立 /api/apps/mine REST 路由（GET /api/apps 已含本人 draft），E2E 断言用后者；②JSX 路由插入须保持 element={...} 闭合（tsc 即报 TS1109）。
+- commit：834f40a（Skill源+embed+key存储/鉴权核心）、0190986（handlers+审计+main接线+模板vite）、7b5ea8c（集成测试）、a6da9de（门户前端）
