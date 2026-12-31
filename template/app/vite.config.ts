@@ -7,6 +7,8 @@ import { defineConfig } from "vitest/config"
 import manifest from "./app.json"
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
+// 本地 dev 代理目标：默认本机平台，可用 APPDOCK_PLATFORM_URL 覆盖（conventions.md）。
+const platform = process.env.APPDOCK_PLATFORM_URL ?? "http://127.0.0.1:8080"
 
 // base 必须与发布 slug 一致（app-manifest 契约）：改 app.json 的 name 即自动跟随。
 export default defineConfig({
@@ -30,8 +32,8 @@ export default defineConfig({
     port: 5174,
     proxy: {
       // 本地预览：数据面 /rest 与数据 token 换发 /api 均代理到平台（见 SKILL/conventions）
-      "/rest": "http://127.0.0.1:8080",
-      "/api": "http://127.0.0.1:8080",
+      "/rest": platform,
+      "/api": platform,
     },
   },
   test: {
