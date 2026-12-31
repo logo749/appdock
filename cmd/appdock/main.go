@@ -16,6 +16,7 @@ import (
 	"github.com/logo749/appdock/internal/audit"
 	"github.com/logo749/appdock/internal/auth"
 	"github.com/logo749/appdock/internal/config"
+	"github.com/logo749/appdock/internal/dataapi"
 	"github.com/logo749/appdock/internal/datatoken"
 	"github.com/logo749/appdock/internal/mcpserver"
 	"github.com/logo749/appdock/internal/modeling"
@@ -101,10 +102,11 @@ func main() {
 	}
 	var appSvc *apps.Service
 	var pubSvc *publish.Service
+	var eng *modeling.Engine
 	if st != nil {
 		rec := audit.NewRecorder(st)
 		appSvc = apps.NewService(st, rec)
-		eng := modeling.NewEngine(st.Pool, rec)
+		eng = modeling.NewEngine(st.Pool, rec)
 		appSvc.SetProvisioner(eng.Provision)
 		pubSvc = publish.NewService(st, appSvc, rec, cfg.DataDir, cfg.PublicURL)
 		pubSvc.SetReleaser(pubSvc.Release)
@@ -128,6 +130,8 @@ func main() {
 		publish.RegisterREST(router, pubSvc)
 		if issuer != nil {
 			datatoken.RegisterREST(router, appSvc, issuer)
+			// 002：数据管理网页 API（US1 浏览 / US2 单条删除）
+			dataapi.RegisterREST(router, dataapi.NewService(appSvc, eng, issuer, audit.NewRecorder(st), cfg.PostgRESTURL))
 		}
 	}
 
