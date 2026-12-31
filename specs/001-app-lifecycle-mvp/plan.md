@@ -100,50 +100,50 @@ zip 上传后解压到临时目录 → 校验 app.json/入口/大小/表归属 �
 ```text
 appdock/
 ├── specs/
-│   ├── constitution.md                  # 已批准
-│   └── 001-app-lifecycle-mvp/
-│       ├── spec.md                      # 已确认
-│       ├── plan.md                      # 本文件
-│       ├── tasks.md                     # 阶段3产出
-│       └── contracts/
-│           ├── mcp-tools.md             # MCP 工具参数级契约
-│           ├── rest-api.md              # 管理面 REST 契约
-│           ├── app-manifest.md          # app.json 发布契约
-│           └── platform-schema.sql      # platform schema DDL
+│   ├── constitution.md                  # 已批准
+│   └── 001-app-lifecycle-mvp/
+│       ├── spec.md                      # 已确认
+│       ├── plan.md                      # 本文件
+│       ├── tasks.md                     # 阶段3产出
+│       └── contracts/
+│           ├── mcp-tools.md             # MCP 工具参数级契约
+│           ├── rest-api.md              # 管理面 REST 契约
+│           ├── app-manifest.md          # app.json 发布契约
+│           └── platform-schema.sql      # platform schema DDL
 ├── cmd/appdock/main.go                  # 入口：装配模块、systemd 友好
 ├── internal/
-│   ├── config/config.go                 # env/文件配置
-│   ├── store/                           # pgx 连接池、platform 迁移
-│   │   ├── store.go
-│   │   └── migrations/0001_init.sql
-│   ├── auth/                            # 登录/JWT/APIKey/限速
-│   │   ├── auth.go, jwt.go, apikey.go, ratelimit.go
-│   ├── apps/                            # 应用注册表服务
-│   │   └── service.go
-│   ├── modeling/                        # 声明式 DDL 生成、角色/schema 供给、NOTIFY
-│   │   ├── ddl.go, provision.go
-│   ├── publish/                         # 上传会话、校验、版本落位、软链、回滚、GC
-│   │   ├── upload.go, validate.go, release.go
-│   ├── datatoken/                       # 应用数据 token 换发
-│   ├── mcpserver/                       # go-sdk 装配与 16 个工具 handler
-│   │   ├── server.go, tools_*.go
-│   ├── web/                             # 静态托管、/rest 反代、CORS、TLS
-│   │   └── router.go
-│   └── audit/audit.go
+│   ├── config/config.go                 # env/文件配置
+│   ├── store/                           # pgx 连接池、platform 迁移
+│   │   ├── store.go
+│   │   └── migrations/0001_init.sql
+│   ├── auth/                            # 登录/JWT/APIKey/限速
+│   │   ├── auth.go, jwt.go, apikey.go, ratelimit.go
+│   ├── apps/                            # 应用注册表服务
+│   │   └── service.go
+│   ├── modeling/                        # 声明式 DDL 生成、角色/schema 供给、NOTIFY
+│   │   ├── ddl.go, provision.go
+│   ├── publish/                         # 上传会话、校验、版本落位、软链、回滚、GC
+│   │   ├── upload.go, validate.go, release.go
+│   ├── datatoken/                       # 应用数据 token 换发
+│   ├── mcpserver/                       # go-sdk 装配与 16 个工具 handler
+│   │   ├── server.go, tools_*.go
+│   ├── web/                             # 静态托管、/rest 反代、CORS、TLS
+│   │   └── router.go
+│   └── audit/audit.go
 ├── web/portal/                          # 门户+管理面（Vite React TS Tailwind shadcn）
-│   ├── src/{pages,components/ui,lib}/
-│   └── vite.config.ts                   # 构建产物供 go:embed
+│   ├── src/{pages,components/ui,lib}/
+│   └── vite.config.ts                   # 构建产物供 go:embed
 ├── template/app/                        # 应用脚手架（同栈 + 平台 SDK + base path 约定）
-│   ├── src/lib/platform.ts              # 平台 SDK：token、数据访问封装
-│   └── app.json                         # 发布契约样例
+│   ├── src/lib/platform.ts              # 平台 SDK：token、数据访问封装
+│   └── app.json                         # 发布契约样例
 ├── skill/                               # 开发接入包源
-│   ├── SKILL.md, conventions.md
-│   └── mcp-config.json.tmpl
+│   ├── SKILL.md, conventions.md
+│   └── mcp-config.json.tmpl
 ├── deploy/
-│   ├── appdock.service, postgrest.service, postgresql.service
-│   ├── postgrest.conf
-│   ├── install.sh                       # 离线安装（预检+initdb+迁移+起服务）
-│   └── offline-manifest.md              # 离线物料清单与搬运步骤
+│   ├── appdock.service, postgrest.service, postgresql.service
+│   ├── postgrest.conf
+│   ├── install.sh                       # 离线安装（预检+initdb+迁移+起服务）
+│   └── offline-manifest.md              # 离线物料清单与搬运步骤
 └── docs/quickstart.md
 ```
 
