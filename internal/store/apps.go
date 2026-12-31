@@ -65,6 +65,18 @@ func (s *Store) AppBySlug(ctx context.Context, slug string) (App, error) {
 	return scanApp(s.Pool.QueryRow(ctx, `SELECT `+appCols+` FROM platform.apps WHERE slug = $1`, slug))
 }
 
+// SetAppStatus 切换应用状态（T027 下架/重新上架；数据与版本不动）。
+func (s *Store) SetAppStatus(ctx context.Context, appID int64, status string) error {
+	tag, err := s.Pool.Exec(ctx, `UPDATE platform.apps SET status = $2 WHERE id = $1`, appID, status)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ListVisibleApps 门户可见应用：已上架（全员）+ 本人 draft/unpublished；admin 可见全部。
 func (s *Store) ListVisibleApps(ctx context.Context, userID int64, isAdmin bool) ([]App, error) {
 	var rows pgx.Rows

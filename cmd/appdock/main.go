@@ -119,6 +119,7 @@ func main() {
 	if st != nil {
 		auth.NewHandlers(st, issuer, audit.NewRecorder(st)).Register(router)
 		auth.NewKeyHandlers(st, st, audit.NewRecorder(st), appdock.SkillFS, appdock.TemplateFS).Register(router)
+		auth.NewAuditHandlers(st, audit.NewRecorder(st)).Register(router)
 		apps.RegisterREST(router, appSvc)
 		publish.RegisterREST(router, pubSvc)
 		if issuer != nil {

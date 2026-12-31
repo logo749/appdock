@@ -37,6 +37,8 @@ func RegisterREST(rt *web.Router, svc *Service) {
 	rt.API("POST /api/apps", func(w http.ResponseWriter, r *http.Request) { handleCreate(w, r, svc) })
 	rt.API("GET /api/apps", func(w http.ResponseWriter, r *http.Request) { handleList(w, r, svc) })
 	rt.API("GET /api/apps/{slug}", func(w http.ResponseWriter, r *http.Request) { handleGet(w, r, svc) })
+	rt.API("POST /api/apps/{slug}/unpublish", func(w http.ResponseWriter, r *http.Request) { handleUnpublish(w, r, svc) })
+	rt.API("POST /api/apps/{slug}/publish", func(w http.ResponseWriter, r *http.Request) { handleRepublish(w, r, svc) })
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -106,6 +108,28 @@ func handleList(w http.ResponseWriter, r *http.Request, svc *Service) {
 func handleGet(w http.ResponseWriter, r *http.Request, svc *Service) {
 	uid, _ := web.UserIDFrom(r.Context())
 	a, err := svc.Get(r.Context(), uid, r.PathValue("slug"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, appView(a, ownerNames(r, svc, []int64{a.OwnerID})[a.OwnerID]))
+}
+
+// handleUnpublish POST /api/apps/{slug}/unpublish（owner/admin，T027）：下架隐藏，数据保留。
+func handleUnpublish(w http.ResponseWriter, r *http.Request, svc *Service) {
+	uid, _ := web.UserIDFrom(r.Context())
+	a, err := svc.Unpublish(r.Context(), uid, r.PathValue("slug"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, appView(a, ownerNames(r, svc, []int64{a.OwnerID})[a.OwnerID]))
+}
+
+// handleRepublish POST /api/apps/{slug}/publish（owner/admin，T027）：重新上架。
+func handleRepublish(w http.ResponseWriter, r *http.Request, svc *Service) {
+	uid, _ := web.UserIDFrom(r.Context())
+	a, err := svc.Republish(r.Context(), uid, r.PathValue("slug"))
 	if err != nil {
 		writeErr(w, err)
 		return
