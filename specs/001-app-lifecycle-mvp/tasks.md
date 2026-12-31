@@ -65,7 +65,7 @@
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
 | T024 ✅ | 门户主页：`web/portal/src/pages/{Home,AppView}.tsx`（应用列表+元信息+搜索、iframe 容器、postMessage token 握手） | T022,T016 | 列表展示已上架应用；点开可用；token 不经 URL 传递 | `cd web/portal && npm run check`；手动走查 |
-| T025 ✅ | E2E 脚本：`scripts/e2e.sh`（建号→登录→建应用→建表→上传发布→门户列表→数据 CRUD→跨应用拒绝→回滚〔占位随 T026〕） | T024 | 脚本全绿；作为后续每批回归入口 | `make e2e` |
+| T025 ✅ | E2E 脚本：`scripts/e2e.sh`（建号→登录→建应用→建表→上传发布→门户列表→数据 CRUD→跨应用拒绝→回滚〔B19 已补入〕） | T024 | 脚本全绿；作为后续每批回归入口 | `make e2e` |
 
 **Checkpoint US4（Independent Test）**：两个应用各自录数据互不可见；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验。
 
@@ -73,9 +73,9 @@
 
 | 编号 | 任务 / 目标文件 | 前置 | 完成标准 | 验证命令 |
 |------|----------------|------|----------|----------|
-| T026 | 回滚与 GC：`internal/publish/release.go`（rollback、保留 10 版 GC）、MCP rollback_app、REST rollback、门户回滚按钮 | T021,T023 | 回滚 ≤10s 生效（SC-004）；GC 永不删 current/最新版；操作落审计 | `go test ./internal/publish -run TestRollback\|TestGC -v` |
+| T026 ✅ | 回滚与 GC：`internal/publish/release.go`（rollback、保留 10 版 GC）、MCP rollback_app、REST rollback、门户回滚按钮 | T021,T023 | 回滚 ≤10s 生效（SC-004）；GC 永不删 current/最新版；操作落审计 | `go test ./internal/publish -run TestRollback\|TestGC -v` |
 
-**Checkpoint US5**：v1→v2→回滚 v1，门户行为恢复且审计可查。
+**Checkpoint US5**：v1→v2→回滚 v1，门户行为恢复且审计可查。✅ 达成（B19：E2E 回滚段实证静态内容秒级恢复 v1；审计落库由 TestRollback 计数核验，审计页 UI 属 T027）。
 
 ## Phase 7: US6 下架与审计 [US6]（FR-010/011）
 
@@ -106,7 +106,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 ✅ → B10: T014 ✅ → B11: T015+T016 ✅ → B12: T017 ✅ → B13: T018 ✅（US2 Checkpoint 达成）→ B14: T019+T020 ✅ → B15: T021 ✅ → B16: T022+T023 ✅（US3 Checkpoint 达成）→ B17: T024 ✅ → B18: T025 ✅（US4 Checkpoint 达成）→ B19: T026 ✅（US5 Checkpoint 达成）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -251,3 +251,14 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - **US4 Checkpoint（Independent Test）达成**：两个应用各自录数据互不可见（MCP 工具层 FORBIDDEN_APP + 数据 token GRANT 层 403 双重实证）；完整闭环脚本通过。对应 US4 全场景、SC-001/003/006 初验（SC-001 OpenCode 真机部分 T009 豁免，以脚本 MCP 客户端模拟）。
 - 测试踩坑备忘：①PostgREST 根路径匿名返回 **401 PGRST302**（未配 db-anon-role 的预期安全行为），就绪探测须接受任意非 000 响应码而非 curl -f；②就绪探测须带重试循环（PostgREST schema cache 加载约 1s，单次探测竞态）；③建模类型白名单为 **bool**（非 boolean），脚本笔误曾致建表失败连锁 10 项 FAIL——单点根因修复后全绿。
 - commit：acb510e（scripts/e2e.sh + tmpe2e/truncate.go）
+
+### B19 / T026（2026-12-31）✅ —— US5 Checkpoint 达成
+- 交付（后端回滚）：store/versions.go 增 `DeleteVersion`（GC 删记录，RowsAffected=0→ErrNotFound）；publish/release.go 增 `Rollback(ctx,userID,slug,version)`——RequireManage（owner/admin，他人 FORBIDDEN_APP）→ 每应用互斥 → VersionByNumber（不存在/已 GC → NOT_FOUND）→ 目录存在性兜底 → 预置相对目标软链 → SetAppCurrent（仅切 current_version，**status 不变**）→ 软链原子 rename 覆盖 current → 审计 `app.rollback{version,from}`；**与发布同序（DB 先于软链）**，软链失败时磁盘 current 仍指旧版并明示人工介入；幂等（回滚当前版本仍成功）。REST `POST /api/apps/{slug}/rollback`（upload.go RegisterREST 注册，{version} 正整数校验，MaxBytesReader 1KB，出参 {current_version}）。
+- 交付（版本 GC）：release.go `gcVersions`——Release 尾部审计后 best-effort 触发；ListVersions 新→旧，保留最近 **10** 版（keepVersions=10），**current 与最新版永不删**；超保留版先 RemoveAll 目录再 DeleteVersion，失败仅 slog 不阻断发布。被 GC 版本回滚 → NOT_FOUND（契约 mcp-tools.md）。
+- 交付（MCP）：tools_publish.go 增 `rollback_app {app,version}` → {current_version}（与 REST 同 Service.Rollback；错误经 IsError 结果文本 JSON 载体）。
+- 交付（门户）：api.ts 增 `rollbackApp(slug,version)`；AppVersions.tsx 版本表增"操作"列——非当前版本渲染"回滚到 vN"按钮（outline/sm，mutation pending 禁用），成功提示"已回滚到 vN，刷新应用页面即可看到旧版。"并 invalidate versions/apps，失败展示 [code] message（ApiError）；CardDescription 更新为回滚能力说明。
+- 交付（E2E）：scripts/e2e.sh 文末 T026 占位替换为**回滚闭环段（10 断言）**：MCP publish A v2→静态 v2 生效→MCP rollback_app→v1→静态恢复 v1（≤10s）→versions is_current=1→他人回滚 FORBIDDEN_APP→不存在版本 NOT_FOUND→REST rollback v2 200 {current_version:2}→静态 v2→回滚段暂存零残留。审计落库断言由 Go 测试覆盖（审计查询 API 属 T027）。
+- 验证：`go test ./internal/publish -run 'TestRollback|TestGC' -v` ✅ 2/2——TestRollback（软链/DB/status 不变/幂等/NOT_FOUND/FORBIDDEN_APP/REST 200·403·401·400·404/审计 ok×3+denied≥1）；TestGC（12 连发仅留 3..12、1/2 目录+记录清理、已 GC 回滚 NOT_FOUND、最旧保留版可回滚、current 护栏、v13 后留 4..13）；门户 `npm run check` ✅（tsc+vitest **29/29**〔新增回滚 2：按钮渲染/POST body/成功提示、GC 404 错误态〕+build，产物 index-C2m5q03c.js）；`go vet ./...` ✅；全量 Go 回归（-p 1）11 包 ✅；make build ✅。
+- **端到端 `make e2e` ✅ 41/41**（31+回滚段 10）：完整闭环含 US5 回滚实证（真实二进制+真实 PG+真实 PostgREST，静态内容 v1↔v2 秒级切换）。
+- **US5 Checkpoint 达成**：v1→v2→回滚 v1 门户（静态托管）行为恢复；审计 app.rollback 落库可查（DB 计数核验；审计页 UI 属 T027/US6）。SC-004（回滚 ≤10s）实证。
+- commit：bd0a1cd（后端核心：versions.go/release.go/upload.go）、3562792（tools_publish.go/rollback_test.go/e2e.sh）、2222f9d（前端：api.ts/AppVersions.tsx/Publish.test.tsx）
