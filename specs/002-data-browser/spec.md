@@ -1,6 +1,6 @@
 # Feature Specification: 数据管理 —— 网页端表数据浏览与单条删除
 
-**Feature**: `002-data-browser` | **Created**: 2026-12-31 | **Status**: Draft（待用户确认）
+**Feature**: `002-data-browser` | **Created**: 2026-12-31 | **Status**: Implemented
 **Input**: M1 上线后用户反馈"页面没法查看数据库"。M1 的数据能力仅通过 Agent（MCP）、数据接口与应用自身页面暴露，门户缺少通用的网页表浏览器。经与用户确认，本期范围为：**只读浏览 + 单条删除**；新增/编辑仍走应用页面或 Agent。
 
 ## 背景与目标

@@ -1,7 +1,7 @@
 # Implementation Plan: 数据管理 —— 网页端表数据浏览与单条删除
 
 **Feature**: `002-data-browser` | **Created**: 2026-12-31 | **Spec**: [spec.md](spec.md)（已确认）
-**Status**: Draft（待用户确认）
+**Status**: Implemented
 
 ## Summary
 
@@ -158,4 +158,6 @@ DELETE      → {"affected":1}；404 {"error":{"code":"NOT_FOUND","message":"记
 
 ## Actual Deviations *(Converge 阶段回写)*
 
-（待实现完成后填写）
+1. **T002 取消（复用既有查询）**：实现时发现 `store.ListVisibleApps(ctx, uid, isAdmin=true)` 已返回全量应用（ORDER BY id），`ListMyApps` 返回本人全部状态（含 draft/unpublished）。dataapi 的 apps 清单直接复用这两个查询，未新增 `store.ListAllApps`。对契约出参无影响。
+2. **PostgREST count=exact 返回 206**：plan 未预见 PostgREST 在 `Prefer: count=exact` 时返回 **206 Partial Content** 而非 200。dataapi 的 Tables/Records 状态判断接受 200/206（datax.WithCount 解析 Content-Range 不受影响）。
+3. 其余实现与 plan/契约一致；前端零新增 npm 依赖（离线宪法守住）。
