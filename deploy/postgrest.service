@@ -1,7 +1,8 @@
 [Unit]
 Description=AppDock PostgREST (data API, loopback only)
-After=postgresql.service
-Requires=postgresql.service
+# appdock 启动迁移幂等创建 authenticator 角色，故 PostgREST 在 appdock 之后启动
+After=appdock.service
+Requires=appdock.service
 
 [Service]
 Type=simple

@@ -1,7 +1,7 @@
 [Unit]
 Description=AppDock platform (portal + management API + MCP + app hosting)
-After=postgresql.service postgrest.service
-Wants=postgrest.service
+After=postgresql.service
+Wants=postgresql.service
 
 [Service]
 Type=simple
