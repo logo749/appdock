@@ -53,6 +53,7 @@ type Service struct {
 	audit     *audit.Recorder
 	dataDir   string
 	publicURL string // 可选：upload_url 绝对前缀（APPDOCK_PUBLIC_URL）
+	locks     appLocks
 	release   func(ctx context.Context, app store.App, userID int64, zipPath, channel string) (ReleaseResult, error)
 }
 
@@ -154,6 +155,7 @@ func (s *Service) saveStage(id string, r io.Reader) (int64, error) {
 func RegisterREST(rt *web.Router, s *Service) {
 	rt.PublicAPI("PUT /api/uploads/{id}/raw", s.handleRaw)
 	rt.API("POST /api/uploads", s.handleMultipart)
+	rt.API("GET /api/apps/{slug}/versions", s.handleVersions)
 }
 
 // handleRaw PUT /api/uploads/{id}/raw?token=：一次性 token 直传 zip 字节。

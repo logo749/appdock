@@ -64,8 +64,8 @@ func newUpEnv(t *testing.T) *upEnv {
 	}
 	rows.Close()
 	for _, n := range schemas {
-		_, _ = pool.Exec(ctx, fmt.Sprintf(`DROP SCHEMA %s CASCADE`, n))
-		_, _ = pool.Exec(ctx, fmt.Sprintf(`DROP ROLE IF EXISTS %s`, n))
+		_, _ = pool.Exec(ctx, fmt.Sprintf(`DROP SCHEMA "%s" CASCADE`, n))
+		_, _ = pool.Exec(ctx, fmt.Sprintf(`DROP ROLE IF EXISTS "%s"`, n))
 	}
 
 	st := &store.Store{Pool: pool}
