@@ -91,8 +91,8 @@ func TestHTTPHandshake(t *testing.T) {
 	ctx := context.Background()
 	client := mcp.NewClient(&mcp.Implementation{Name: "script-client", Version: "0"}, nil)
 	cs, err := client.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint: ts.URL,
-		HTTPClient: &http.Client{Transport: authTransport{token: testKey, base: http.DefaultTransport}},
+		Endpoint:             ts.URL,
+		HTTPClient:           &http.Client{Transport: authTransport{token: testKey, base: http.DefaultTransport}},
 		DisableStandaloneSSE: true,
 	}, nil)
 	if err != nil {
@@ -121,8 +121,8 @@ func TestHTTPAuthRejection(t *testing.T) {
 	for _, token := range []string{"", "adk_wrong-key"} {
 		client := mcp.NewClient(&mcp.Implementation{Name: "script-client", Version: "0"}, nil)
 		_, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
-			Endpoint: ts.URL,
-			HTTPClient: &http.Client{Transport: authTransport{token: token, base: http.DefaultTransport}},
+			Endpoint:             ts.URL,
+			HTTPClient:           &http.Client{Transport: authTransport{token: token, base: http.DefaultTransport}},
 			DisableStandaloneSSE: true,
 		}, nil)
 		if err == nil {
