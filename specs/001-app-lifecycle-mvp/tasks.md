@@ -30,7 +30,7 @@
 |------|----------------|------|----------|----------|
 | T010 ✅ | 账号 REST：`internal/auth/handlers.go`、`internal/store/users.go`（login/me/change-password、admin 建号/重置/禁用、初始管理员+首登强制改密） | T005–T007 | US1 场景 1/3/4 集成测试通过；禁用即时生效 | `APPDOCK_TEST_DSN=... go test ./internal/auth -run TestUS1 -v` |
 | T011 ✅ [P] | 审计：`internal/audit/audit.go`、`internal/store/audit.go`（登录/账号管理动作落 audit_logs） | T005 | 审计写入断言通过；含操作人/时间/对象/结果 | `go test ./internal/audit -v` |
-| T012 | 门户登录与用户管理页：`web/portal/src/pages/{Login,Users}.tsx`、`src/lib/api.ts`（会话存储、401 统一跳登录） | T010 | 页面构建通过；手动走通建号→登录→改密 | `cd web/portal && npm run check` |
+| T012 ✅ | 门户登录与用户管理页：`web/portal/src/pages/{Login,Users}.tsx`、`src/lib/api.ts`（会话存储、401 统一跳登录） | T010 | 页面构建通过；手动走通建号→登录→改密 | `cd web/portal && npm run check` |
 
 **Checkpoint US1（Independent Test）**：管理员建号 → 新用户登录成功 → 未登录访问门户/API/数据接口被拒 → 连续错密被限速。对应 US1 全场景、SC-003（未认证部分）。
 
@@ -105,7 +105,7 @@
 
 ## 执行批次建议（阶段4 默认每批 1–2 任务）
 
-B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012（US1 Checkpoint）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
+B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5: T007+T008 ✅ → B6: T009（已豁免跳过）→ B7: T010+T011 ✅ → B8: T012 ✅（US1 Checkpoint 达成）→ B9: T013 → B10: T014 → B11: T015+T016 → B12: T017 → B13: T018（US2 Checkpoint）→ B14: T019+T020 → B15: T021 → B16: T022+T023（US3 Checkpoint）→ B17: T024 → B18: T025（US4 Checkpoint）→ B19: T026（US5）→ B20: T027（US6）→ B21: T028+T029 → B22: T030（终验）
 
 ## 执行记录
 
@@ -154,3 +154,11 @@ B1: T001 ✅ → B2: T002+T003 ✅ → B3: T004+T005 ✅ → B4: T006 ✅ → B5
 - 验证：`go test ./internal/auth -run TestUS1 -v` ✅ 6/6（建号即登录/改密门禁+豁免/未认证 401 统一格式/用户名+IP 双维限速 429/禁用即时+启用恢复+重置强制改密/审计全链路）；`go test ./internal/audit -v` ✅ 2/2（Recorder 容错+真实 PG 往返过滤分页）；全量回归 7 包 44 用例 ✅；`make e2e` ✅。
 - **端到端（真实二进制+真实 PG，curl）**：初始管理员自动创建→首登 must_change=true→未改密访问 /api/users 403 PASSWORD_CHANGE_REQUIRED→改密→建号 carol 201→carol 登录改密 me 200→未认证 401 统一格式→禁用后已签 token 即时 401→错密 3 次 401 后第 4 次 429；DB 审计核对：login ok×2/denied×3、change_password×2、user.create×1、user.disable×1；SIGTERM 优雅退出 ✅。**US1 后端 Checkpoint 达成**（门户页面部分待 T012）。
 - commit：50cb6d7
+
+### B8 / T012（2026-12-31）✅ —— US1 Checkpoint 达成
+- 交付：web/portal/src/lib/api.ts（localStorage 会话、ApiError 统一解析、401 清会话+整页跳登录；login/change-password 的业务 401 豁免全局跳转，会话过期由 me 查询兜底）；pages/Login.tsx（真实登录，首登强制改密→/change-password）；pages/ChangePassword.tsx（新密≥10+确认一致）；pages/Users.tsx（admin：建号表单 Zod 校验与后端一致、用户表格、重置密码、禁用/启用，禁用自己按钮置灰）；App.tsx（RequireSession 守卫：无 token/me 失败→登录页，must_change→仅 /change-password，与后端门禁一致；Layout 页头导航 admin 见用户管理；退出清会话）。Home.tsx 移除重复页头（由 Layout 提供）。
+- **测试修复**：Makefile test 改 `go test -p 1`——auth 与 audit 集成测试共享同一测试 PG，跨包并行互相 TRUNCATE 清场导致偶发失败（B8 全量回归时暴露，单包重跑即绿，属测试隔离问题非代码回归）。
+- 验证：`npm run check` ✅（tsc + vitest 10/10：api 4〔Bearer 携带/统一错误/401 跳转/登录 401 不跳〕+ 路由交互 6〔登录页渲染/未登录引导/管理员布局/强制改密引导/登录成功写会话跳改密/429 明确提示〕+ vite build）；`make build/vet` ✅；全量 Go 回归（-p 1）7 包 44 用例 ✅；`make e2e` ✅。
+- **端到端（真实二进制+真实 PG）**：门户 index.html 引用新 hash bundle，产物内含"用户管理/修改初始密码/appdock_token"；/users、/change-password SPA 回退 200；US1 全流程复走：首登 must_change=true→改密门禁 403→改密→建号 dave 201→dave 登录改密 me 200→未认证 401→member 访问用户管理 403；审计核对 admin_denied×1/change_password×2/login ok×2/user.create×1；优雅退出 ✅。
+- **US1 Checkpoint（Independent Test）达成**：管理员建号→新用户登录→未登录访问被拒（前端引导+后端 401）→连续错密限速（B7 已验）。浏览器交互以组件交互测试覆盖（fireEvent 登录全流程），建议用户环境最终走查。
+- commit：cb66f22
