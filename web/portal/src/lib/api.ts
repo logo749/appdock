@@ -22,6 +22,15 @@ export interface UserPage {
   total: number
 }
 
+export interface ApiKey {
+  id: number
+  user_id: number
+  name: string
+  revoked_at: string | null
+  last_used_at: string | null
+  created_at: string
+}
+
 /** 统一错误：后端 {"error":{code,message}}。 */
 export class ApiError extends Error {
   constructor(
@@ -93,4 +102,30 @@ export const api = {
     request<{ ok: boolean }>("POST", `/api/users/${id}/reset-password`, { new_password }),
   setDisabled: (id: number, disabled: boolean) =>
     request<{ ok: boolean }>("POST", `/api/users/${id}/${disabled ? "disable" : "enable"}`),
+  listKeys: () => request<{ keys: ApiKey[] }>("GET", "/api/keys"),
+  createKey: (name: string) => request<{ id: number; name: string; key: string }>("POST", "/api/keys", { name }),
+  revokeKey: (id: number) => request<{ ok: boolean }>("DELETE", `/api/keys/${id}`),
+  /** 下载接入包 zip（含新签发 key，旧 key 轮换失效）；带会话头取 blob 触发下载。 */
+  downloadSkillpack: async () => {
+    const token = getToken()
+    const resp = await fetch("/api/skillpack", {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+    if (resp.status === 401) {
+      clearToken()
+      redirectToLogin()
+    }
+    if (!resp.ok) {
+      const data: unknown = await resp.json().catch(() => null)
+      const err = (data as { error?: { code?: string; message?: string } } | null)?.error
+      throw new ApiError(resp.status, err?.code ?? "UNKNOWN", err?.message ?? `下载失败（HTTP ${resp.status}）`)
+    }
+    const blob = await resp.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = "appdock-skillpack.zip"
+    a.click()
+    URL.revokeObjectURL(url)
+  },
 }

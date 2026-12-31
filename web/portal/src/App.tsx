@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { api, clearToken, getToken, type Me } from "@/lib/api"
 import ChangePassword from "@/pages/ChangePassword"
 import Home from "@/pages/Home"
+import Keys from "@/pages/Keys"
 import Login from "@/pages/Login"
 import Users from "@/pages/Users"
 
@@ -44,6 +45,9 @@ function Layout({ user, children }: { user: Me; children: ReactNode }) {
               <Link className="hover:underline" to="/">
                 应用
               </Link>
+              <Link className="hover:underline" to="/keys">
+                接入凭据
+              </Link>
               {user.role === "admin" && (
                 <Link className="hover:underline" to="/users">
                   用户管理
@@ -75,6 +79,14 @@ export default function App() {
         element={
           <RequireSession>
             <ChangePassword />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/keys"
+        element={
+          <RequireSession>
+            <Keys />
           </RequireSession>
         }
       />
